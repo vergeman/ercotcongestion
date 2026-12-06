@@ -1,7 +1,9 @@
 from datetime import datetime, timedelta, timezone
 
+from unittest.mock import MagicMock
 
-from ops.monitoring.pipeline_watchdog import expected_run, inspect_run, forecast_output
+from ops.monitoring import pipeline_watchdog as watchdog
+from ops.monitoring.pipeline_watchdog import expected_run, inspect_run
 
 TICK = datetime(2026, 11, 3, 17, tzinfo=timezone.utc)
 
@@ -44,23 +46,65 @@ def test_expected_schedules():
     assert expected_run('ercot-map-refresh', TICK).day == 1
 
 
-def test_forecast_missing_output():
-    from unittest.mock import MagicMock
+def test_forecast_reports_each_output():
     conn = MagicMock()
     cur = conn.cursor.return_value.__enter__.return_value
     cur.fetchall.return_value = []
-    cur.fetchone.return_value = None
-    assert len(forecast_output(conn, TICK, 1, 'mu-all-v1')) == 2
+    cur.fetchone.return_value = (1,)
+    hours, artifact = watchdog.forecast_output(conn, TICK, 1, 'mu-all-v1')
+    assert (hours.stage, hours.status) == ('forecast hours', 'FAIL')
+    assert (artifact.stage, artifact.status) == ('forecast SF artifact', 'PASS')
 
 
-def test_outputs_decide_whether_failed_jobs_alert():
-    from unittest.mock import patch
-    from ops.monitoring.pipeline_watchdog import output_issues
+def test_job_failure_remains_visible_after_repair(monkeypatch):
+    outputs = [watchdog.Check('forecast hours', 'PASS', '24 hours')]
+    monkeypatch.setattr(watchdog, 'forecast_output', lambda *args: outputs)
+    cron = {'spec': {}}
     now = TICK + timedelta(hours=1)
-    for name, reader in [('ercot-forecast', 'forecast_output'), ('ercot-map-refresh', 'sf_output')]:
-        with patch('ops.monitoring.pipeline_watchdog.' + reader, return_value=[]):
-            assert output_issues(None, name, TICK, now, [job('Failed')], []) == []
-        with patch('ops.monitoring.pipeline_watchdog.' + reader, return_value=['missing output']):
-            issues = output_issues(None, name, TICK, now, [job('Failed')], [])
-            assert issues[0] == 'missing output'
-            assert len(issues) > 1
+
+    completion, output = watchdog.run_checks(None, 'ercot-forecast', TICK, now, [job('Failed')], [], cron)
+    assert completion.status == 'WARN'
+    assert 'DeadlineExceeded' in completion.detail
+    assert output.status == 'PASS'
+
+    outputs[0] = watchdog.Check('forecast hours', 'FAIL', 'missing output')
+    completion, output = watchdog.run_checks(None, 'ercot-forecast', TICK, now, [job('Failed')], [], cron)
+    assert (completion.status, output.status) == ('FAIL', 'FAIL')
+
+
+def test_wait_for_grace_period():
+    checks = watchdog.run_checks(None, 'ercot-forecast', TICK, TICK, [], [], {'spec': {}})
+    assert [(item.stage, item.status) for item in checks] == [('schedule', 'WAIT')]
+
+
+def test_map_artifact_does_not_hide_missing_evaluation(monkeypatch, tmp_path):
+    from compute.inputs import dam
+    from compute.sf_map.storage import maps
+
+    monkeypatch.setattr(maps, 'MAP_RUN_ID', 'map-v1')
+    monkeypatch.setattr(watchdog, 'RUNS_ROOT', tmp_path)
+    score_start = datetime(2026, 11, 30, tzinfo=timezone.utc)
+    score_end = score_start + timedelta(days=7)
+    monkeypatch.setattr(dam, 'panel_bounds', lambda *args: (score_start, score_end - timedelta(hours=1)))
+    conn = MagicMock()
+    cur = conn.cursor.return_value.__enter__.return_value
+    cur.fetchone.return_value = (12, score_start, score_end, None, None, True, 12)
+    eval_path = tmp_path / 'map-v1' / 'sf' / 'eval.csv'
+    eval_path.parent.mkdir(parents=True)
+    eval_path.write_text('score_start,score_end\n2026-11-23T00:00:00+00:00,2026-11-30T00:00:00+00:00\n')
+
+    tick = score_end - timedelta(hours=6)
+    checks = {item.stage: item for item in watchdog.sf_output(conn, tick)}
+    assert {stage: item.status for stage, item in checks.items()} == {
+        'SF window metadata': 'PASS',
+        'SF map artifact': 'PASS',
+        'SF geography': 'PASS',
+        'SF evaluation metrics': 'FAIL',
+        'SF evaluation CSV': 'FAIL',
+    }
+    assert 'sf_oos_r2, coverage' in checks['SF evaluation metrics'].detail
+    assert '2026-12-07' in checks['SF evaluation CSV'].detail
+
+    cur.fetchone.return_value = (12, score_start, score_end, 0.0, 0.8, True, 12)
+    eval_path.write_text(f'score_start,score_end\n{score_start.isoformat()},{score_end.isoformat()}\n')
+    assert all(item.status == 'PASS' for item in watchdog.sf_output(conn, tick))
