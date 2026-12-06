@@ -4,10 +4,15 @@ The preflight checks seven delivery days of DAM settlement prices and system
 lambda for missing hours. Forecast and weekly SF jobs run it before fitting.
 Missing inputs stop the fit and send an email.
 
-The watchdog runs at 18:00 and 21:00 UTC. It checks final, preview, and weekly SF
-outputs after their allowed runtime. Missing forecast hours/artifacts or SF window
-metadata/artifacts send one summary email, with Job failure details when available.
-Complete outputs send nothing, including after a manual repair.
+The watchdog runs at 18:00 and 21:00 UTC. After each run's allowed runtime it
+reports Job completion and each output check in its logs. For each forecast it
+checks the delivery hours and SF artifact. For the weekly SF map it checks window
+metadata, the map artifact, geography, evaluation metrics in Postgres, and the
+matching scored week in `eval.csv` on the shared runs volume.
+
+Failed output checks send one summary email with Job failure details when
+available. A failed scheduled Job with complete outputs is logged as a warning,
+so a successful manual repair clears the alert.
 
 
 ## Configuration
