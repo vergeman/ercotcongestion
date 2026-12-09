@@ -31,50 +31,62 @@ roleRef:
   kind: Role
   name: pipeline-watchdog
 ---
-apiVersion: batch/v1
-kind: CronJob
-metadata:
-  name: pipeline-watchdog
-  namespace: ercotstress
-spec:
-  schedule: '0 18,21 * * *'
-  timeZone: Etc/UTC
-  concurrencyPolicy: Forbid
-  successfulJobsHistoryLimit: 2
-  failedJobsHistoryLimit: 5
-  jobTemplate:
-    spec:
-      backoffLimit: 0
-      activeDeadlineSeconds: 300
-      template:
+# Separate CronJobs keep the two checks on different minutes of the hour.
+apiVersion: v1
+kind: List
+items:
+  - apiVersion: batch/v1
+    kind: CronJob
+    metadata:
+      name: pipeline-watchdog
+      namespace: ercotstress
+    spec: &watchdog
+      schedule: '0 18 * * *'
+      timeZone: Etc/UTC
+      concurrencyPolicy: Forbid
+      successfulJobsHistoryLimit: 2
+      failedJobsHistoryLimit: 5
+      jobTemplate:
         spec:
-          serviceAccountName: pipeline-watchdog
-          restartPolicy: Never
-          imagePullSecrets:
-            - name: regcred
-          containers:
-            - name: watchdog
-              image: ${IMAGE_REPO}/ercotstress/api-compute:${IMAGE_TAG}
-              command: [python, -m, ops.monitoring.pipeline_watchdog]
-              envFrom:
-                - configMapRef:
-                    name: api-config
-                - secretRef:
-                    name: postgres-credentials
-                - secretRef:
-                    name: monitoring-email
-              resources:
-                requests:
-                  cpu: 100m
-                  memory: 256Mi
-                limits:
-                  cpu: '1'
-                  memory: 512Mi
-              volumeMounts:
+          backoffLimit: 0
+          activeDeadlineSeconds: 300
+          template:
+            spec:
+              serviceAccountName: pipeline-watchdog
+              restartPolicy: Never
+              imagePullSecrets:
+                - name: regcred
+              containers:
+                - name: watchdog
+                  image: ${IMAGE_REPO}/ercotstress/api-compute:${IMAGE_TAG}
+                  command: [python, -m, ops.monitoring.pipeline_watchdog]
+                  envFrom:
+                    - configMapRef:
+                        name: api-config
+                    - secretRef:
+                        name: postgres-credentials
+                    - secretRef:
+                        name: monitoring-email
+                  resources:
+                    requests:
+                      cpu: 100m
+                      memory: 256Mi
+                    limits:
+                      cpu: '1'
+                      memory: 512Mi
+                  volumeMounts:
+                    - name: runs
+                      mountPath: /compute/runs
+                      readOnly: true
+              volumes:
                 - name: runs
-                  mountPath: /compute/runs
-                  readOnly: true
-          volumes:
-            - name: runs
-              persistentVolumeClaim:
-                claimName: compute-runs
+                  persistentVolumeClaim:
+                    claimName: compute-runs
+  - apiVersion: batch/v1
+    kind: CronJob
+    metadata:
+      name: pipeline-watchdog-afternoon
+      namespace: ercotstress
+    spec:
+      <<: *watchdog
+      schedule: '30 21 * * *'

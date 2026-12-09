@@ -62,10 +62,9 @@ Type: refactor Branch: refactor/0224-standalone-dam-grading
 ### Commit 4 — Monitor grading in the pipeline watchdog
 
 * In `ops/deploy/jobs/pipeline_watchdog.yml`, schedule the two daily checks at
-  18:00 and 21:30 UTC. The later check runs after the grading deadline in both
-  Central standard and daylight time. In `ops/monitoring/pipeline_watchdog.py`,
-  check completion of the 2:15 p.m. Central `ercot-grade` Job with the same
-  60-minute runtime allowance.
+  18:00 and 21:30 UTC. The later check runs after the 21:15 UTC grading deadline.
+  In `ops/monitoring/pipeline_watchdog.py`, check completion of the 20:15 UTC
+  `ercot-grade` Job with the same 60-minute runtime allowance.
 
 * Derive the delivery date from the scheduled run's Central date plus one day.
   Query `scoreboard_daily` for the configured `run_id` and that delivery date.
@@ -99,5 +98,5 @@ Type: refactor Branch: refactor/0224-standalone-dam-grading
       alerts on a missing source even with a completed Job, and clears the
       alert after repair.
 
-* [ ] Verify the 21:30 UTC watchdog check falls after the grading deadline
-      in both Central standard and daylight time.
+* [ ] Verify the 21:30 UTC watchdog check falls after the 21:15 UTC grading
+      deadline year-round.
