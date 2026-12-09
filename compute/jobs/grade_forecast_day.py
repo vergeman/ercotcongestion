@@ -26,14 +26,14 @@ matrix as realized Y.
 No refit. Grading reads the served panel and its keyed SF artifact; it does not
 re-run the model or fit a substitute map.
 
-This job calculates scoreboard grades only; Brief grades are calculated by
-`materialize_brief_grade.py`.
+The standalone job also invokes the Brief materializers after Scoreboard grading.
 
 """
 from __future__ import annotations
 
 import logging
 from dataclasses import dataclass
+from datetime import date, timedelta
 from time import perf_counter
 
 import numpy as np
@@ -47,6 +47,7 @@ from compute.evaluation.sf import predict
 from compute.evaluation.essp import score_final_essp
 from compute.inputs.dam import load_congestion_panel, load_shadow_prices
 from compute.projection.codecs import load_sf_mu
+from ops.monitoring.preflight import day_findings
 
 log = logging.getLogger(__name__)
 
@@ -79,7 +80,7 @@ SOURCE_DEFINITIONS = (
 SOURCE_BY_CONSTRUCTOR = {source.constructor: source for source in SOURCE_DEFINITIONS}
 _BASELINES = ("oracle", "persistence", "climatology", "null")
 
-# scoreboard_daily columns, in table order — the tuple `persist_grades` COPYs.
+# scoreboard_daily columns written by persist_grades.
 _COLS = (
     "run_id", "delivery_date", "source", "horizon",
     "rank_spearman", "sign_agree", "topdecile_hit",
@@ -227,8 +228,8 @@ def grade_day(
 
     M_history = M.loc[(M.index >= lo) & (M.index < D)]
 
-    # D's score block, on the SAME grid the backtest uses: hours with both a
-    # shadow-price row and realized congestion.
+    # Readiness covers the delivery day; scoring uses hours shared by realized
+    # congestion and the sparse shadow-price panel, as in the backtest.
     M_score = M.loc[(M.index >= D) & (M.index < hi)]
     C_score = C.loc[(C.index >= D) & (C.index < hi)]
     hours = M_score.index.intersection(C_score.index)
@@ -312,31 +313,27 @@ def grade_day(
     return rows
 
 
-def persist_grades(conn, run_id: str, D, rows: list[dict], horizon: int = 1) -> int:
-    """Delete-then-COPY the day's grades into scoreboard_daily. Idempotent per
-    (run_id, delivery_date, horizon) — each horizon is its own track, so
-    re-grading one never clears the other; does NOT commit — the caller owns
-    the transaction. Returns rows written.
-
-    """
+def persist_grades(conn, run_id: str, D, rows: list[dict], horizon: int = 1, *,
+                   fill_missing: bool = False) -> int:
+    """Write one horizon's grades and return the number of inserted rows."""
     D = _as_ct_day(D)
+    placeholders = ", ".join(["%s"] * len(_COLS))
+    sql = f"INSERT INTO scoreboard_daily ({', '.join(_COLS)}) VALUES ({placeholders})"
+    values = [tuple(
+        row[c] if c in ("run_id", "delivery_date", "source")
+        else (int(row[c]) if c in ("n_hours", "n_nodes", "horizon") and row[c] is not None else _v(row[c]))
+        for c in _COLS
+    ) for row in rows]
     with conn.cursor() as cur:
-        cur.execute(
-            "DELETE FROM scoreboard_daily WHERE run_id = %s AND delivery_date = %s "
-            "AND horizon = %s",
-            (run_id, D.date(), horizon),
-        )
-        sql = f"COPY scoreboard_daily ({', '.join(_COLS)}) FROM STDIN"
-        with cur.copy(sql) as cp:
-            for r in rows:
-                cp.write_row(tuple(
-                    r[c] if c in ("run_id", "delivery_date", "source")
-                    else (int(r[c]) if c in ("n_hours", "n_nodes", "horizon")
-                          and r[c] is not None
-                          else _v(r[c]))
-                    for c in _COLS
-                ))
-    return len(rows)
+        if fill_missing:
+            sql += " ON CONFLICT (run_id, delivery_date, source, horizon) DO NOTHING"
+        else:
+            cur.execute(
+                "DELETE FROM scoreboard_daily WHERE run_id = %s AND delivery_date = %s AND horizon = %s",
+                (run_id, D.date(), horizon),
+            )
+        cur.executemany(sql, values)
+        return cur.rowcount
 
 
 def resolve_gradeable_date(conn, run_id: str, horizon: int = 1) -> pd.Timestamp | None:
@@ -379,56 +376,147 @@ def resolve_gradeable_date(conn, run_id: str, horizon: int = 1) -> pd.Timestamp 
     return D
 
 
-# --------------------------------------------------------------------------
-# CLI — explicit single-day grade / backfill (the daily tick calls the functions
-# above directly; this is the hand-run path, same shape as daily_forecast).
-# --------------------------------------------------------------------------
+def _resolve_delivery_date(spec: str, now: pd.Timestamp | None = None) -> date:
+    if spec == "tomorrow":
+        now = now if now is not None else pd.Timestamp.now(tz=ERCOT_TZ)
+        return now.tz_convert(ERCOT_TZ).date() + timedelta(days=1)
+    return date.fromisoformat(spec)
+
+
+def _dam_findings(conn, day: date) -> list[str]:
+    problems = day_findings(conn, day)
+    # Ingest uses UTC midnights as keys for Central delivery-date labels.
+    start = pd.Timestamp(day, tz="UTC")
+    with conn.cursor() as cur:
+        cur.execute(
+            "SELECT 1 FROM ingest_log WHERE endpoint = 'dam_shadow' "
+            "AND window_start = %s AND window_end = %s AND rows_fetched > 0",
+            (start, start + pd.Timedelta(days=1)),
+        )
+        if cur.fetchone() is None:
+            problems.append("dam_shadow: missing non-empty ingest completion")
+    return problems
+
+
+def _complete_scoreboard(conn, key: tuple[str, date, int]) -> bool:
+    with conn.cursor() as cur:
+        cur.execute(
+            "SELECT source FROM scoreboard_daily WHERE run_id=%s AND delivery_date=%s AND horizon=%s",
+            key,
+        )
+        return {source.id for source in SOURCE_DEFINITIONS} <= {row[0] for row in cur.fetchall()}
+
+
+def _repair_brief(conn, key: tuple[str, date, int]) -> None:
+    from compute.jobs import materialize_brief_grade, materialize_brief_snapshot
+
+    run_id, day, horizon = key
+    missing_snapshot = False
+    with conn.transaction(), conn.cursor() as cur:
+        cur.execute(
+            "SELECT subject FROM analysis_grade_daily WHERE run_id=%s AND delivery_date=%s AND horizon=%s",
+            key,
+        )
+        missing_grade = not {"constraints", "nodes"} <= {row[0] for row in cur.fetchall()}
+        if horizon == 1:
+            cur.execute(
+                "SELECT 1 FROM brief_daily_snapshot WHERE run_id=%s AND delivery_date=%s AND horizon=%s "
+                "AND snapshot_state='settled'",
+                key,
+            )
+            missing_snapshot = cur.fetchone() is None
+
+    if missing_grade and not materialize_brief_grade.materialize_day(conn, run_id, day, horizon):
+        raise RuntimeError("Brief grade could not be materialized")
+    if horizon == 1 and (missing_grade or missing_snapshot):
+        if not materialize_brief_snapshot.materialize_day(run_id, day, horizon, settled=True):
+            raise RuntimeError("settled Brief snapshot could not be materialized")
+
+
+def _grade_delivery_day(conn, day: date, run_id: str, horizons: tuple[int, ...], *,
+                        to_db: bool, window_days: int) -> int:
+    with conn.transaction():
+        problems = _dam_findings(conn, day)
+    if problems:
+        log.error("DAM inputs incomplete for %s: %s", day, "; ".join(problems))
+        return 1
+
+    status = 0
+    for horizon in horizons:
+        key = (run_id, day, horizon)
+        try:
+            with conn.transaction():
+                if not to_db or not _complete_scoreboard(conn, key):
+                    rows = grade_day(conn, day, run_id=run_id, horizon=horizon, window_days=window_days)
+                    if to_db:
+                        n = persist_grades(conn, run_id, day, rows, horizon, fill_missing=True)
+                        log.info("scoreboard_daily <- %d rows for %s (run_id=%s horizon=%d)",
+                                 n, day, run_id, horizon)
+                    else:
+                        log.info("dry run: %d source rows for %s (run_id=%s horizon=%d)",
+                                 len(rows), day, run_id, horizon)
+            if to_db:
+                _repair_brief(conn, key)
+        except Exception:
+            conn.rollback()
+            log.exception("grade failed for %s (run_id=%s horizon=%d)", day, run_id, horizon)
+            status = 1
+    return status
 
 def main(argv: list[str] | None = None) -> int:
     import argparse
     import os
 
     import psycopg
+    from shared.settings import settings
 
     p = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     p.add_argument("--delivery-date", default="auto",
                    help="'auto' (the most recent fully-realized ungraded served "
-                        "day) or 'YYYY-MM-DD'")
+                        "day), 'tomorrow' (next Central date), or 'YYYY-MM-DD'")
     p.add_argument("--run-id", required=True,
                    help="model version whose served forecast to grade (e.g. "
                         "mu-all-v1) — the same run_id daily_forecast published")
-    p.add_argument("--horizon", type=int, choices=(1, 2), default=1,
-                   help="which track to grade: 1 = final/t+1 (default), 2 = "
-                        "preview/t+2 (0123). Each horizon is an independent track.")
+    p.add_argument("--horizon", type=int, choices=(1, 2),
+                   help="grade only Final (1) or Preview (2); defaults to both for a "
+                        "given date, or Final for 'auto'")
     p.add_argument("--to-db", action="store_true",
                    help="persist the grades; omit for a dry run (compute + report "
                         "only, nothing written)")
     p.add_argument("--window-days", type=int, default=WINDOW_DAYS)
     args = p.parse_args(argv)
+    if args.delivery_date != "auto":
+        try:
+            day = _resolve_delivery_date(args.delivery_date)
+        except ValueError as e:
+            p.error(f"invalid --delivery-date: {e}")
 
     logging.basicConfig(level=logging.INFO,
                         format="%(asctime)s %(levelname)s %(name)s %(message)s")
 
+    if args.delivery_date != "auto":
+        horizons = (args.horizon,) if args.horizon else (1, 2)
+        with psycopg.connect(settings.pg_dsn) as conn:
+            return _grade_delivery_day(conn, day, args.run_id, horizons,
+                                       to_db=args.to_db, window_days=args.window_days)
+
     dsn = (f"host={os.environ['PG_HOST']} dbname={os.environ.get('PG_DB', 'ercot')} "
            f"user={os.environ['PG_USER']} password={os.environ['PG_PASSWORD']}")
-
     with psycopg.connect(dsn) as conn:
-        if args.delivery_date == "auto":
-            D = resolve_gradeable_date(conn, args.run_id, args.horizon)
-            if D is None:
-                log.info("nothing gradeable for run_id=%s horizon=%d (no ungraded "
-                         "fully-realized served day)", args.run_id, args.horizon)
-                return 0
-        else:
-            D = _as_ct_day(args.delivery_date)
+        horizon = args.horizon or 1
+        D = resolve_gradeable_date(conn, args.run_id, horizon)
+        if D is None:
+            log.info("nothing gradeable for run_id=%s horizon=%d (no ungraded "
+                     "fully-realized served day)", args.run_id, horizon)
+            return 0
 
-        rows = grade_day(conn, D, run_id=args.run_id, horizon=args.horizon,
+        rows = grade_day(conn, D, run_id=args.run_id, horizon=horizon,
                          window_days=args.window_days)
         if args.to_db:
-            n = persist_grades(conn, args.run_id, D, rows, args.horizon)
+            n = persist_grades(conn, args.run_id, D, rows, horizon)
             conn.commit()
             log.info("scoreboard_daily <- %d rows for %s (run_id=%s horizon=%d)",
-                     n, D.date(), args.run_id, args.horizon)
+                     n, D.date(), args.run_id, horizon)
         else:
             log.info("dry run (--to-db not set): %d source rows for %s, nothing "
                      "written", len(rows), D.date())

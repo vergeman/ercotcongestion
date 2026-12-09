@@ -20,9 +20,7 @@
 # published BEFORE the fit and fails loud (nothing written, prior rows intact) if
 # not — so a late post is a no-op this slot, not a degraded preview.
 #
-# Sequencing: the final tick fires 17:00 UTC and the preview 20:15 UTC — a 3h15m
-# gap, far more than the 30-min hard deadline (activeDeadlineSeconds), so the two
-# fits never overlap on the node (each peaks ~16Gi; they must not sum).
+# The preview starts 15 minutes after grading and can overlap a long grading run.
 #
 # Hand-run / backfill a single preview day on the identical path — same as the
 # final backfill (see forecast_cronjob.yml), only add `--horizon 2`:
@@ -34,14 +32,8 @@ metadata:
   name: ercot-forecast-preview
   namespace: ercotstress
 spec:
-  # Daily at 20:15 UTC. Cron runs in UTC, fixed year-round, so the CT time shifts:
-  #   CDT (summer, UTC-5): 20:15 UTC = 15:15 CDT
-  #   CST (winter, UTC-6): 20:15 UTC = 14:15 CST
-  # Both land after 14:00 CT — when the daily-settled ingest fetches T+1's DAM by
-  # name (0127) — so the horizon-2 gate, which now requires T+1's DAM to span its
-  # window (not just have a row), sees it in both seasons. Still 3h+ clear of the
-  # 17:00 UTC final tick so the two ~16Gi fits never contend for memory.
-  schedule: "15 20 * * *"
+  schedule: "30 20 * * *"
+  timeZone: Etc/UTC
 
   # If a previous preview run is still going, skip this slot. A refit + fit +
   # propagate should never overlap itself.

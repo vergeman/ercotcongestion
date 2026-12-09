@@ -8,9 +8,9 @@ from ops.monitoring.pipeline_watchdog import expected_run, inspect_run
 TICK = datetime(2026, 11, 3, 17, tzinfo=timezone.utc)
 
 
-def job(condition='Complete'):
-    return {'metadata': {'name': 'test', 'creationTimestamp': TICK.isoformat(),
-                         'ownerReferences': [{'kind': 'CronJob', 'name': 'ercot-forecast'}]},
+def job(condition='Complete', name='ercot-forecast', tick=TICK):
+    return {'metadata': {'name': 'test', 'creationTimestamp': tick.isoformat(),
+                         'ownerReferences': [{'kind': 'CronJob', 'name': name}]},
             'status': {'conditions': [{'type': condition, 'status': 'True', 'reason': 'DeadlineExceeded'}]}}
 
 
@@ -46,6 +46,13 @@ def test_expected_schedules():
     assert expected_run('ercot-map-refresh', TICK).day == 1
 
 
+def test_preview_schedule_keeps_utc_time_across_dst():
+    for month in (7, 11):
+        tick = datetime(2026, month, 2, 20, 30, tzinfo=timezone.utc)
+        assert expected_run('ercot-forecast-preview', tick) == tick
+        assert expected_run('ercot-forecast-preview', tick - timedelta(minutes=1)).date() < tick.date()
+
+
 def test_forecast_reports_each_output():
     conn = MagicMock()
     cur = conn.cursor.return_value.__enter__.return_value
@@ -75,6 +82,42 @@ def test_job_failure_remains_visible_after_repair(monkeypatch):
 def test_wait_for_grace_period():
     checks = watchdog.run_checks(None, 'ercot-forecast', TICK, TICK, [], [], {'spec': {}})
     assert [(item.stage, item.status) for item in checks] == [('schedule', 'WAIT')]
+
+
+def test_grading_deadline_precedes_afternoon_watchdog_year_round():
+    for month in (7, 12):
+        now = datetime(2026, month, 1, 21, 30, tzinfo=timezone.utc)
+        tick = expected_run('ercot-grade', now)
+        assert tick == now.replace(hour=20, minute=15)
+        deadline = tick + timedelta(minutes=watchdog.SCHEDULES['ercot-grade'].runtime_minutes)
+        assert now - deadline == timedelta(minutes=15)
+
+
+def test_grading_requires_each_source_and_recognizes_repair():
+    now = datetime(2026, 12, 9, 1, tzinfo=timezone.utc)
+    tick = expected_run('ercot-grade', now)
+    cron = {'spec': {'jobTemplate': {'spec': {'template': {'spec': {'containers': [
+        {'name': 'grade', 'args': ['--delivery-date', 'tomorrow', '--run-id', 'custom-run', '--to-db']},
+    ]}}}}}}
+    conn = MagicMock()
+    cur = conn.cursor.return_value.__enter__.return_value
+    entries = [(horizon, source) for horizon in (1, 2) for source in watchdog.GRADE_SOURCES]
+    cur.fetchall.return_value = entries[:-1]  # Missing Preview oracle even though the Job completed.
+
+    completion, final, preview = watchdog.run_checks(
+        conn, 'ercot-grade', tick, now, [job(name='ercot-grade', tick=tick)], [], cron,
+    )
+    assert (completion.status, final.status, preview.status) == ('PASS', 'PASS', 'FAIL')
+    assert '2026-12-09' in preview.detail
+    assert 'horizon=2' in preview.detail
+    assert 'scoreboard_oracle_settled_mu_nodal' in preview.detail
+    assert cur.execute.call_args.args[1] == ('custom-run', now.date(), list(watchdog.GRADE_SOURCES))
+
+    cur.fetchall.return_value = entries
+    completion, final, preview = watchdog.run_checks(
+        conn, 'ercot-grade', tick, now, [job('Failed', 'ercot-grade', tick)], [], cron,
+    )
+    assert (completion.status, final.status, preview.status) == ('WARN', 'PASS', 'PASS')
 
 
 def test_map_artifact_does_not_hide_missing_evaluation(monkeypatch, tmp_path):

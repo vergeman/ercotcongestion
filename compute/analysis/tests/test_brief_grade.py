@@ -4,8 +4,6 @@ from __future__ import annotations
 import sys
 from datetime import date
 
-import pandas as pd
-
 from compute.analysis.brief_grade import SOURCE_DEFINITIONS, serialize_grade_half
 from compute.analysis.grade import GradeMetrics, GradeResult
 from compute.jobs import daily_forecast
@@ -91,22 +89,6 @@ def test_brief_source_labels_are_the_display_contract():
     }
 
 
-def test_brief_materialization_failure_remains_non_fatal_after_publish(monkeypatch):
-    conn = type("Conn", (), {"commits": 0, "rollbacks": 0})()
-    conn.commit = lambda: setattr(conn, "commits", conn.commits + 1)
-    conn.rollback = lambda: setattr(conn, "rollbacks", conn.rollbacks + 1)
-    graded_day = pd.Timestamp("2026-07-28", tz="UTC")
-    monkeypatch.setattr(daily_forecast, "resolve_gradeable_date", lambda *_: graded_day)
-    monkeypatch.setattr(daily_forecast, "grade_day", lambda *_ , **__: [])
-    monkeypatch.setattr(daily_forecast, "persist_grades", lambda *_: 2)
-    monkeypatch.setattr(daily_forecast, "materialize_brief_grade",
-                        lambda *_: (_ for _ in ()).throw(RuntimeError("brief unavailable")))
-
-    assert daily_forecast._grade_latest(conn, "run-x") is None
-    assert conn.commits == 1
-    assert conn.rollbacks == 1
-
-
 def test_snapshot_materializer_uses_a_temporary_api_pool(monkeypatch):
     closed = False
     calls = []
@@ -128,10 +110,12 @@ def test_snapshot_materializer_uses_a_temporary_api_pool(monkeypatch):
 
     assert materialize_brief_snapshot.materialize_day("run-x", date(2026, 7, 28), 1)
     assert materialize_brief_snapshot.materialize_day("run-x", date(2026, 7, 28), 2)
+    assert materialize_brief_snapshot.materialize_day("run-x", date(2026, 7, 28), 1, settled=True)
     assert closed
     assert calls == [
-        (("run-x", date(2026, 7, 28), 1), {"replace": True}),
-        (("run-x", date(2026, 7, 28), 2), {"replace": True}),
+        (("run-x", date(2026, 7, 28), 1), {"replace": True, "settled": False}),
+        (("run-x", date(2026, 7, 28), 2), {"replace": True, "settled": False}),
+        (("run-x", date(2026, 7, 28), 1), {"replace": True, "settled": True}),
     ]
 
 

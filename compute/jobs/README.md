@@ -15,8 +15,8 @@ review tools are run manually.
 
 | File | Description | Caller |
 | --- | --- | --- |
-| `grade_forecast_day.py` | Grades the served nodal forecast against settled DAM results and writes the daily Scoreboard metrics; it does not calculate Brief grades. Normally invoked by `daily_forecast.py`; also supports retrying a missed grade. | `daily_forecast.py`; manual retry |
-| `materialize_brief_grade.py` | Writes the Brief’s separate settled detection, magnitude, and timing grades. Normally invoked after the Scoreboard grade and can materialize a requested date range. | `daily_forecast.py`; manual backfill |
+| `grade_forecast_day.py` | Grades both saved nodal forecasts against settled DAM results, writes Scoreboard metrics, and invokes the Brief materializers. Accepts a delivery date for retries. | `grade_cronjob.yml`; manual retry |
+| `materialize_brief_grade.py` | Writes the Brief’s separate settled detection, magnitude, and timing grades. Can materialize a requested date range. | `grade_forecast_day.py`; manual backfill |
 
 ## Shift-factor map — weekly
 

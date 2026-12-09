@@ -59,7 +59,7 @@ and leaves the prior served day intact.
 |            | SF map (`map-v1`)                                                  | Forecast (`mu-all-v1`)                                                      |
 |------------|--------------------------------------------------------------------|-----------------------------------------------------------------------------|
 | What it is | the spatial geography: constraint shadow price → per-SP congestion | the μ product: deterministic per-SP congestion forecast                     |
-| Cadence    | weekly, Sun 18:00 UTC                                              | daily ×2: final 17:00 UTC (h1) + preview 19:45 UTC (h2)                     |
+| Cadence    | weekly, Sun 18:00 UTC                                              | daily ×2: final 17:00 UTC (h1) + preview 20:30 UTC (h2)                    |
 | Cron       | `ops/deploy/jobs/map_refresh_cronjob.yml`                          | `forecast_cronjob.yml` (final), `forecast_preview_cronjob.yml` (preview)    |
 | Entry      | `weekly_map` → `geo_persist` → `eval`                              | `daily_forecast`                                                            |
 | Writes     | `sf_window_artifact`, `sf_window_meta`, `constraint_geo`           | `forecast_nodal`, `forecast_sf_artifact`, pointer `forecast_current[ercot]` |
@@ -190,7 +190,7 @@ only the vintaged forecast covariates on the prediction row differ.
 
 |                        | Final (h1)                                   | Preview (h2)                                                                                       |
 |------------------------|----------------------------------------------|----------------------------------------------------------------------------------------------------|
-| Tick                   | 17:00 UTC (`forecast_cronjob.yml`)           | 19:45 UTC (`forecast_preview_cronjob.yml`)                                                         |
+| Tick                   | 17:00 UTC (`forecast_cronjob.yml`)           | 20:30 UTC (`forecast_preview_cronjob.yml`)                                                       |
 | `tomorrow` resolves to | T+1 (next CT date)                           | T+2 (two CT dates out)                                                                             |
 | Timing vs D's DAM      | ~2h AFTER D's DAM closed — verification-only | inside D's decision window, ~20h before D's DAM closes                                             |
 | DAM-publication gate   | none (D−1 closed hours ago)                  | asserts D−1's `ercot_dam_shadow_prices` exist BEFORE the fit; missing → fail loud, nothing written |
@@ -203,13 +203,16 @@ python -m compute.jobs.daily_forecast --delivery-date tomorrow --run-id mu-all-v
     --horizon 2 --map-run-id map-v1 --to-db
 ```
 
-Grading is embedded. After a successful publish, `daily_forecast` calls
-`grade_forecast_day` itself to grade the most recent fully-realized served day
-on its own horizon's track.
+Record the first run date at 20:30 UTC when applying the new Preview
+schedule. Pass it as `--preview-schedule-start YYYY-MM-DD` to `backfill_forecasts`
+for ranges spanning or following the cutover. Earlier Preview runs use 20:15 UTC.
+
+`ercot-grade` runs at 20:15 UTC and checks DAM inputs for tomorrow's delivery
+day once at startup. If they're ready, it grades both saved forecasts. If any
+are missing, rerun with the original delivery date after ingest completes.
 
 ```
-python -m compute.jobs.grade_forecast_day --delivery-date auto --run-id mu-all-v1 --to-db
-python -m compute.jobs.grade_forecast_day --delivery-date auto --run-id mu-all-v1 --horizon 2 --to-db
+python -m compute.jobs.grade_forecast_day --delivery-date 2026-12-09 --run-id mu-all-v1 --to-db
 ```
 
 Simpler alternative: `exec` into the `compute-shell` pod (`ops/deploy/compute_shell.sh`),
@@ -220,7 +223,7 @@ command there.
 
 Build and deploy the image, then deploy every cronjob
 (`map_refresh_cronjob.yml`, `forecast_cronjob.yml`,
-`forecast_preview_cronjob.yml`) and the `compute-runs` PVC
+`forecast_preview_cronjob.yml`, `grade_cronjob.yml`) and the `compute-runs` PVC
 (`ops/deploy/base/compute/runs-pvc.yml`) if not already applied,
 `./model_cronjobs.sh all` applies all three.
 

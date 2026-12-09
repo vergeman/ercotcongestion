@@ -12,23 +12,29 @@ def expected_hours(day):
     return pd.date_range(start, end, freq="h", inclusive="left")
 
 
-def findings(conn, through):
+def day_findings(conn, day):
     problems = []
-    for offset in range(6, -1, -1):
-        day = through - timedelta(days=offset)
-        hours = expected_hours(day)
+    hours = expected_hours(day)
+    bounds = ct_day_bounds(day)
+    with conn.cursor() as cur:
         for table, column in (("ercot_dam_spp", "dam_spp"),
                               ("dam_system_lambda", "system_lambda")):
-            with conn.cursor() as cur:
-                cur.execute(
-                    f"SELECT DISTINCT interval_ts FROM {table} "
-                    f"WHERE interval_ts >= %s AND interval_ts < %s AND {column} IS NOT NULL",
-                    ct_day_bounds(day),
-                )
-                present = {pd.Timestamp(row[0]) for row in cur.fetchall()}
+            cur.execute(
+                f"SELECT DISTINCT interval_ts FROM {table} "
+                f"WHERE interval_ts >= %s AND interval_ts < %s AND {column} IS NOT NULL",
+                bounds,
+            )
+            present = {pd.Timestamp(row[0]) for row in cur.fetchall()}
             missing = [hour.isoformat() for hour in hours if hour not in present]
             if missing:
                 problems.append(f"{table} {day}: missing hours (UTC): {', '.join(missing)}")
+    return problems
+
+
+def findings(conn, through):
+    problems = []
+    for offset in range(6, -1, -1):
+        problems.extend(day_findings(conn, through - timedelta(days=offset)))
     return problems
 
 

@@ -16,6 +16,8 @@ actually score rather than declining to NaN for want of width.
 from __future__ import annotations
 
 import logging
+from datetime import date
+from unittest.mock import MagicMock
 
 import numpy as np
 import pandas as pd
@@ -29,6 +31,72 @@ from compute.evaluation.sf import predict
 D = pd.Timestamp("2025-09-15", tz="America/Chicago").tz_convert("UTC")  # a CT-midnight day
 SPS = [f"SP{i}" for i in range(30)]
 KEYS = ["K0|c", "K1|c", "K2|c"]
+
+
+def test_standalone_delivery_date_uses_central_calendar():
+    now = pd.Timestamp("2026-11-01T04:30Z")  # Oct 31 in Central time
+    assert gd._resolve_delivery_date("tomorrow", now) == date(2026, 11, 1)
+    assert gd._resolve_delivery_date("2026-03-08", now) == date(2026, 3, 8)
+
+
+def test_standalone_fails_after_one_dam_check(monkeypatch, caplog):
+    conn = MagicMock()
+    readiness = MagicMock(return_value=["dam_shadow missing"])
+    grade = MagicMock()
+    monkeypatch.setattr(gd, "_dam_findings", readiness)
+    monkeypatch.setattr(gd, "grade_day", grade)
+
+    assert gd._grade_delivery_day(conn, D.date(), "run", (1, 2), to_db=True, window_days=5) == 1
+    readiness.assert_called_once_with(conn, D.date())
+    grade.assert_not_called()
+    assert "DAM inputs incomplete for 2025-09-15: dam_shadow missing" in caplog.text
+
+
+def test_standalone_grades_available_horizon_and_repairs_brief_on_retry(monkeypatch):
+    conn = MagicMock()
+    writes = set()
+    repairs = []
+    unavailable = {2}
+
+    def grade(*args, horizon, **kwargs):
+        if horizon in unavailable:
+            raise RuntimeError("forecast missing")
+        return [horizon]
+
+    def repair(conn, key):
+        if key[-1] == 1 and unavailable:
+            raise RuntimeError("Brief unavailable after grade committed")
+        repairs.append(key[-1])
+
+    monkeypatch.setattr(gd, "_dam_findings", lambda *_: [])
+    monkeypatch.setattr(gd, "_complete_scoreboard", lambda conn, key: key[-1] in writes)
+    monkeypatch.setattr(gd, "grade_day", grade)
+    persist = MagicMock(side_effect=lambda conn, run_id, day, rows, horizon, **_: writes.add(horizon) or 1)
+    monkeypatch.setattr(gd, "persist_grades", persist)
+    monkeypatch.setattr(gd, "_repair_brief", repair)
+
+    assert gd._grade_delivery_day(conn, D.date(), "run", (1, 2), to_db=True, window_days=5) == 1
+    assert writes == {1}
+    assert repairs == []
+
+    unavailable.clear()
+    assert gd._grade_delivery_day(conn, D.date(), "run", (1, 2), to_db=True, window_days=5) == 0
+    assert writes == {1, 2}
+    assert [call.args[-1] for call in persist.call_args_list] == [1, 2]
+    assert all(call.kwargs == {"fill_missing": True} for call in persist.call_args_list)
+    assert repairs == [1, 2]
+
+
+def test_fill_missing_preserves_rows_already_written_by_another_run():
+    conn = MagicMock()
+    cursor = conn.cursor.return_value.__enter__.return_value
+    cursor.rowcount = 0
+    row = dict.fromkeys(gd._COLS)
+    row.update(run_id="run", delivery_date=D.date(), source="model", horizon=1)
+
+    assert gd.persist_grades(conn, "run", D, [row], fill_missing=True) == 0
+    cursor.execute.assert_not_called()
+    assert "ON CONFLICT (run_id, delivery_date, source, horizon) DO NOTHING" in cursor.executemany.call_args.args[0]
 
 
 def _scenario(seed: int = 0):

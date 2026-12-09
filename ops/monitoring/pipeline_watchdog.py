@@ -1,7 +1,7 @@
-"""Twice-daily checks for the three production model schedules."""
+"""Twice-daily checks for production forecasts, grading, and the SF map."""
 import csv
 from dataclasses import dataclass
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, time, timedelta, timezone
 from pathlib import Path
 import argparse
 import logging
@@ -15,10 +15,28 @@ import requests
 from ops.monitoring.email_helper import send_email
 from ops.monitoring.preflight import expected_hours
 
+CENTRAL = ZoneInfo('America/Chicago')
+FORECAST_RUN_ID = 'mu-all-v1'
+GRADE_SOURCES = (
+    'scoreboard_model_served_nodal',
+    'scoreboard_persistence_prior_day_nodal',
+    'scoreboard_oracle_settled_mu_nodal',
+)
+
+
+@dataclass(frozen=True)
+class Schedule:
+    at: time
+    runtime_minutes: int
+    forecast_horizon: int | None = None
+    weekday: int | None = None
+
+
 SCHEDULES = {
-    'ercot-forecast': (17, 0, 30, 1),
-    'ercot-forecast-preview': (20, 15, 30, 2),
-    'ercot-map-refresh': (18, 0, 60, None),
+    'ercot-forecast': Schedule(time(17), 30, forecast_horizon=1),
+    'ercot-forecast-preview': Schedule(time(20, 30), 30, forecast_horizon=2),
+    'ercot-grade': Schedule(time(20, 15), 60),
+    'ercot-map-refresh': Schedule(time(18), 60, weekday=6),
 }
 
 
@@ -33,12 +51,13 @@ class Check:
 
 
 def expected_run(name, now):
-    hour, minute, _, horizon = SCHEDULES[name]
-    tick = now.replace(hour=hour, minute=minute, second=0, microsecond=0)
+    schedule = SCHEDULES[name]
+    now = now.astimezone(timezone.utc)
+    tick = datetime.combine(now.date(), schedule.at, tzinfo=timezone.utc)
     if tick > now:
         tick -= timedelta(days=1)
-    if horizon is None:
-        tick -= timedelta(days=(tick.weekday() - 6) % 7)
+    if schedule.weekday is not None:
+        tick -= timedelta(days=(tick.weekday() - schedule.weekday) % 7)
     return tick
 
 
@@ -53,7 +72,7 @@ def instant(value):
 
 def inspect_run(name, tick, now, jobs, pods, suspended):
     # Allow the scheduled run its full runtime before checking it.
-    if now < tick + timedelta(minutes=SCHEDULES[name][2]):
+    if now < tick + timedelta(minutes=SCHEDULES[name].runtime_minutes):
         return [], None
 
     # Match the scheduled run by CronJob owner and scheduled time.
@@ -97,7 +116,7 @@ def inspect_run(name, tick, now, jobs, pods, suspended):
 
 
 def forecast_output(conn, tick, horizon, run_id):
-    day = tick.astimezone(ZoneInfo('America/Chicago')).date() + timedelta(days=horizon)
+    day = tick.astimezone(CENTRAL).date() + timedelta(days=horizon)
     with conn.cursor() as cur:
         cur.execute('SELECT DISTINCT ts FROM forecast_nodal WHERE run_id=%s AND delivery_date=%s AND horizon=%s',
                     (run_id, day, horizon))
@@ -113,6 +132,34 @@ def forecast_output(conn, tick, horizon, run_id):
         Check('forecast SF artifact', 'PASS' if artifact else 'FAIL',
               f'{day}' if artifact else f'{day} missing SF artifact'),
     ]
+
+
+def grade_output(conn, tick, run_id):
+    day = tick.astimezone(CENTRAL).date() + timedelta(days=1)
+    with conn.cursor() as cur:
+        cur.execute(
+            'SELECT horizon, source FROM scoreboard_daily WHERE run_id=%s AND delivery_date=%s '
+            'AND horizon IN (1, 2) AND source=ANY(%s)',
+            (run_id, day, list(GRADE_SOURCES)),
+        )
+        present = set(cur.fetchall())
+
+    checks = []
+    for horizon, label in ((1, 'Final'), (2, 'Preview')):
+        missing = [source for source in GRADE_SOURCES if (horizon, source) not in present]
+        detail = f'{day} ({run_id}, horizon={horizon})'
+        if missing:
+            detail += f' missing {", ".join(missing)}'
+        checks.append(Check(f'{label} grade', 'FAIL' if missing else 'PASS', detail))
+    return checks
+
+
+def grade_run_id(cron):
+    if cron is None:
+        return FORECAST_RUN_ID
+    pod_spec = cron['spec']['jobTemplate']['spec']['template']['spec']
+    args = next((c.get('args', []) for c in pod_spec['containers'] if c['name'] == 'grade'), [])
+    return next((value for flag, value in zip(args, args[1:]) if flag == '--run-id'), None)
 
 
 def evaluation_csv(path, score_start, score_end):
@@ -187,12 +234,19 @@ def sf_output(conn, tick):
 
 
 def run_checks(conn, name, tick, now, jobs, pods, cron):
-    deadline = tick + timedelta(minutes=SCHEDULES[name][2])
+    deadline = tick + timedelta(minutes=SCHEDULES[name].runtime_minutes)
     if now < deadline:
         return [Check('schedule', 'WAIT', f'grace period until {deadline.isoformat()}')]
 
-    horizon = SCHEDULES[name][3]
-    checks = forecast_output(conn, tick, horizon, 'mu-all-v1') if horizon else sf_output(conn, tick)
+    horizon = SCHEDULES[name].forecast_horizon
+    if name == 'ercot-grade':
+        run_id = grade_run_id(cron)
+        checks = (grade_output(conn, tick, run_id) if run_id else
+                  [Check('grade configuration', 'FAIL', 'ercot-grade has no --run-id argument')])
+    elif horizon is not None:
+        checks = forecast_output(conn, tick, horizon, FORECAST_RUN_ID)
+    else:
+        checks = sf_output(conn, tick)
     suspended = cron is not None and cron['spec'].get('suspend', False)
     problems, completed = inspect_run(name, tick, now, jobs, pods, suspended)
     if cron is None:

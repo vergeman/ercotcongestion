@@ -29,12 +29,6 @@ from compute.forecast_store import (
     upsert_pointer,
 )
 from compute.jobs.forecast_history import load_artifact, persist_rollup
-from compute.jobs.grade_forecast_day import (
-    grade_day,
-    persist_grades,
-    resolve_gradeable_date,
-)
-from compute.jobs.materialize_brief_grade import materialize_day as materialize_brief_grade
 from compute.jobs.materialize_brief_snapshot import materialize_day as materialize_brief_snapshot
 from compute.mu_forecast.panel.build import build_panel
 from compute.time import ERCOT_TZ, ct_day_bounds, normalize_ct_day
@@ -425,40 +419,6 @@ def _summary(result: ForecastResult) -> str:
             + (f" — e.g. {sample}" if sample else ""))
 
 
-def _grade_latest(conn, run_id: str, horizon: int = 1) -> "pd.Timestamp | None":
-    """Fold the live grade into the daily tick (no separate job): grade the most
-    recent fully-realized, ungraded served day for `run_id` on THIS horizon's track.
-
-    Returns the day it graded (so the brief step can re-brief it for F6
-    after-action now that its DAM has landed), or None when nothing was gradeable
-    or grading failed.
-
-    Horizon-scoped: the h2 tick grades the h2 track and the h1 tick the h1
-    track, two independent scoreboards — a day the preview already graded does
-    not stop the final from grading it and vice versa.
-    """
-    try:
-        D = resolve_gradeable_date(conn, run_id, horizon)
-        if D is None:
-            log.info("live grade: no ungraded fully-realized served day this tick "
-                     "(horizon %d)", horizon)
-            return None
-        rows = grade_day(conn, D, run_id=run_id, horizon=horizon)
-        n = persist_grades(conn, run_id, D, rows, horizon)
-        conn.commit()
-        if not materialize_brief_grade(conn, run_id, D.date(), horizon):
-            log.warning("live grade: Brief v6 history skipped for %s (run_id=%s horizon=%d)",
-                        D.date(), run_id, horizon)
-        log.info("live grade: scoreboard_daily <- %d rows for %s (run_id=%s "
-                 "horizon=%d)", n, D.date(), run_id, horizon)
-        return D
-    except Exception:
-        conn.rollback()
-        log.exception("live grade step failed (non-fatal; forecast already "
-                      "published for this tick)")
-        return None
-
-
 def _forecast_history_latest(conn, run_id: str, published: "pd.Timestamp",
                              horizon: int) -> None:
     """Append the just-published day's queryable forecast history, fail-soft.
@@ -534,17 +494,11 @@ def main(argv: list[str] | None = None) -> int:
                    help="allow overwriting a delivery day already published under "
                         "this --run-id. Without it a --to-db run that would replace "
                         "existing forecast_nodal rows exits non-zero before the fit")
-    p.add_argument("--no-grade", action="store_true",
-                   help="skip the live grade step that normally follows a --to-db "
-                        "publish. The daily tick grades the most recent fully-"
-                        "realized served day in the same run (no separate job); "
-                        "pass this for a forecast-only backfill of a future/today "
-                        "day whose realized has not published yet")
     p.add_argument("--fire-time", default=None,
                    help="the run's covariate-vintage cutoff (ISO instant, any tz — "
                         "0133); defaults to the actual wall clock (live behavior). "
-                        "Pass a historical h2 run's real fire instant (20:15Z on "
-                        "D−2, the live cron's own schedule) for a vintage-faithful "
+                        "Pass a historical h2 run's actual scheduled fire instant "
+                        "on D−2 for a vintage-faithful "
                         "single-day preview backfill — see backfill_forecasts.py, "
                         "which computes this automatically for a date range")
     p.add_argument("--preflight-dry-run", action="store_true")
@@ -597,16 +551,8 @@ def main(argv: list[str] | None = None) -> int:
                 args.run_id, result.delivery_date, args.horizon,
                 "preview" if args.horizon == 2 else "forecast",
             )
-            # Grade the most recent realized served day in the same tick. Free the
-            # fit's working set first so the two peaks don't sum on a 16Gi node.
             del result
             gc.collect()
-            if not args.no_grade:
-                graded_day = _grade_latest(conn, args.run_id, args.horizon)
-                if graded_day is not None and args.horizon == 1:
-                    _warm_brief_snapshot(
-                        args.run_id, graded_day.date(), args.horizon, "settled"
-                    )
             _forecast_history_latest(conn, args.run_id, D, args.horizon)
         else:
             log.info("dry run (--to-db not set): nothing written, pointer unchanged")
