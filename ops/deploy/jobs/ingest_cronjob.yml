@@ -4,9 +4,9 @@ metadata:
   name: ercot-ingest
   namespace: ercotstress
 spec:
-  # Every 15 minutes, on the quarter-hour. Cron is in the cluster's local
-  # timezone (k3s default: UTC).
+  # Every 15 minutes, on the quarter-hour.
   schedule: "*/15 * * * *"
+  timeZone: Etc/UTC
 
   # If a previous run is still going, skip this slot. Prevents pile-up if a
   # cycle ever stalls.

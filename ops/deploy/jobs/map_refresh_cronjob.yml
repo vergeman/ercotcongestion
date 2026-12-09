@@ -35,12 +35,12 @@ metadata:
   name: ercot-map-refresh
   namespace: ercotstress
 spec:
-  # Weekly, matching the 7-day refit cadence. Sunday 18:00 UTC: cron runs in the
-  # cluster's local timezone (k3s default: UTC). Offset from the daily forecast
-  # tick (0 17 * * *, activeDeadline 1800s → done by ~17:30) so the two
+  # Sundays at 18:00 UTC, matching the 7-day refit cadence. Offset from the
+  # daily forecast tick (0 17 * * *, activeDeadline 1800s → done by ~17:30) so the two
   # memory-heavy jobs never share the node at once. Day-of-week is arbitrary; the
   # served window advances by whatever DAM landed since the last run.
   schedule: "0 18 * * 0"
+  timeZone: Etc/UTC
 
   # A full re-run should never overlap itself (or the next weekly slot). Skip the
   # slot if the previous run is still going.
