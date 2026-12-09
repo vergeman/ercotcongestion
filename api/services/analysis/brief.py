@@ -250,11 +250,14 @@ def _snapshot_or_compose(
         return _snapshot_put(conn, key, snapshot, state)
 
 
-def materialize_snapshot(run_id: str, delivery_date: date, horizon: int, *, replace: bool = True) -> bool:
+def materialize_snapshot(
+    run_id: str, delivery_date: date, horizon: int, *, replace: bool = True, settled: bool = False,
+) -> bool:
     """Write one Brief snapshot at a forecast job's explicit lifecycle stage."""
     key = (run_id, delivery_date, horizon)
     with get_pool().connection() as conn, conn.cursor(row_factory=dict_row) as cur:
-        state = _snapshot_state(cur, delivery_date, horizon)
+        # The grading job verifies DAM readiness before the delivery day starts.
+        state = "settled" if settled else _snapshot_state(cur, delivery_date, horizon)
         if not replace and _snapshot_get(cur, key) is not None:
             return True
     snapshot = _snapshot_payload(delivery_date, run_id, horizon)

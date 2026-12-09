@@ -10,7 +10,9 @@ from api.services.analysis import brief
 from shared.settings import settings
 
 
-def materialize_day(run_id: str, delivery_date: date, horizon: int, *, replace: bool = True) -> bool:
+def materialize_day(
+    run_id: str, delivery_date: date, horizon: int, *, replace: bool = True, settled: bool = False,
+) -> bool:
     """Materialize one forecast or settled Brief day through API composition."""
     pool = ConnectionPool(
         conninfo=settings.pg_dsn,
@@ -22,7 +24,7 @@ def materialize_day(run_id: str, delivery_date: date, horizon: int, *, replace: 
     previous = db.pool
     db.pool = pool
     try:
-        return brief.materialize_snapshot(run_id, delivery_date, horizon, replace=replace)
+        return brief.materialize_snapshot(run_id, delivery_date, horizon, replace=replace, settled=settled)
     finally:
         db.pool = previous
         pool.close()

@@ -128,10 +128,12 @@ def test_snapshot_materializer_uses_a_temporary_api_pool(monkeypatch):
 
     assert materialize_brief_snapshot.materialize_day("run-x", date(2026, 7, 28), 1)
     assert materialize_brief_snapshot.materialize_day("run-x", date(2026, 7, 28), 2)
+    assert materialize_brief_snapshot.materialize_day("run-x", date(2026, 7, 28), 1, settled=True)
     assert closed
     assert calls == [
-        (("run-x", date(2026, 7, 28), 1), {"replace": True}),
-        (("run-x", date(2026, 7, 28), 2), {"replace": True}),
+        (("run-x", date(2026, 7, 28), 1), {"replace": True, "settled": False}),
+        (("run-x", date(2026, 7, 28), 2), {"replace": True, "settled": False}),
+        (("run-x", date(2026, 7, 28), 1), {"replace": True, "settled": True}),
     ]
 
 

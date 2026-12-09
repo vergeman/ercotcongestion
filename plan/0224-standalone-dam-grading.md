@@ -33,9 +33,9 @@ Type: refactor Branch: refactor/0224-standalone-dam-grading
   covers the delivery day while the existing scorer uses the intersection of
   realized congestion and shadow-price hours. Keep the existing hour selection.
 
-* Recheck every minute for up to 30 minutes in the same Job. Start grading as
-  soon as all inputs are ready. If the wait expires, log the delivery date and
-  missing feeds or hours, then exit nonzero.
+* Check inputs once at startup. If any are missing, log the delivery date and
+  missing feeds or hours, and exit nonzero. Retry with the explicit delivery
+  date once all inputs are available.
 
 * Attempt and commit Final and Preview independently. If either horizon lacks
   a saved forecast or fails to grade, still attempt the other horizon, then
@@ -88,8 +88,8 @@ Type: refactor Branch: refactor/0224-standalone-dam-grading
 * [ ] Forecast jobs publish independently of grading. The two afternoon jobs
       start at 2:15 and 2:30 p.m. Central year-round.
 
-* [ ] Verify both date forms, a late DAM feed arriving during the wait, and a
-      timeout that logs missing inputs and exits nonzero.
+* [ ] Verify both date forms and that missing DAM inputs cause an immediate
+      nonzero exit after one check, with the missing inputs in the log.
 
 * [ ] Verify a missing Preview still allows Final to commit. Verify an
       explicit-date retry fills the missing horizon and repairs Brief outputs
