@@ -120,7 +120,7 @@ export function Glossary() {
         <p className="sb-guide__p">
           RTC+B was ERCOT's real-time co-optimization + batteries market change
           on 2025-12-11. The record splits to measure the model through the
-          redesign; post-RTC+B includes live final grades.
+          redesign. Post-RTC+B includes served grades for the selected horizon.
         </p>
       </div>
 
