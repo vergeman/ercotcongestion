@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import date, timedelta
 
@@ -15,6 +14,8 @@ from api.schemas.scoreboard import (
     DailyPoint,
     ScoreboardDaily,
     ScoreboardHistory,
+    ScoreboardLiveGrade,
+    ScoreboardPreview,
     ScoreboardSummaryResponse,
     ScoreboardWeekly,
     ScoreHistoryPoint,
@@ -109,6 +110,8 @@ _SOURCES = tuple(
 )
 _POOL_METRICS = ("rank_spearman", "sign_agree", "topdecile_hit")
 RTC_B_CUTOVER = date(2025, 12, 5)
+FINAL_HORIZON = 1
+PREVIEW_HORIZON = 2
 
 
 def _served_keys(daily_rows: list[dict]) -> set[tuple[date, str]]:
@@ -210,31 +213,28 @@ def _build_splits(rows: list[dict]) -> list[WeeklySplit]:
     return splits
 
 
-def _latest_final_daily_rows(cur) -> tuple[str | None, list[dict]]:
-    """Return every final-grade row for the latest live run, if present."""
+def _read_daily_rows(cur) -> tuple[str | None, dict[int, list[dict]]]:
+    # Anchor both horizons to the latest Final run in the same query snapshot.
     cur.execute(
         """
-        SELECT run_id FROM scoreboard_daily
-        WHERE horizon = 1
-        ORDER BY delivery_date DESC, run_id
-        LIMIT 1
-        """
-    )
-    live_run = cur.fetchone()
-    if live_run is None:
-        return None, []
-    run_id = live_run["run_id"]
-    cur.execute(
-        """
-        SELECT delivery_date, source, rank_spearman, sign_agree,
+        SELECT run_id, horizon, delivery_date, source, rank_spearman, sign_agree,
                topdecile_hit, sf_coverage, model_coverage, n_hours, n_nodes
         FROM scoreboard_daily
-        WHERE run_id = %s AND horizon = 1
+        WHERE horizon IN (%s, %s) AND run_id = (
+            SELECT run_id FROM scoreboard_daily
+            WHERE horizon = %s
+            ORDER BY delivery_date DESC, run_id
+            LIMIT 1
+        )
         ORDER BY delivery_date, source
         """,
-        (run_id,),
+        (FINAL_HORIZON, PREVIEW_HORIZON, FINAL_HORIZON),
     )
-    return run_id, cur.fetchall()
+    rows = cur.fetchall()
+    by_horizon = {FINAL_HORIZON: [], PREVIEW_HORIZON: []}
+    for row in rows:
+        by_horizon[row["horizon"]].append(row)
+    return rows[0]["run_id"] if rows else None, by_horizon
 
 
 def _split_rows(weekly_rows: list[dict], daily_rows: list[dict]) -> list[dict]:
@@ -267,23 +267,19 @@ def _split_rows(weekly_rows: list[dict], daily_rows: list[dict]) -> list[dict]:
     return rows
 
 
-def build_weekly() -> ScoreboardWeekly:
-    """Build the weekly summary section."""
-    with get_pool().connection() as conn, conn.cursor(row_factory=dict_row) as cur:
-        run_id = _resolve_weekly_run_id(cur)
-        cur.execute(
-            """
-            SELECT week, source, rank_spearman, sign_agree, topdecile_hit,
-                   sf_coverage, model_coverage, n_hours, n_nodes
-            FROM scoreboard_weekly
-            WHERE run_id = %s
-            ORDER BY week, source
-            """,
-            (run_id,),
-        )
-        rows = cur.fetchall()
-        _, daily_rows = _latest_final_daily_rows(cur)
-
+def _read_weekly_rows(cur) -> tuple[str, list[dict]]:
+    run_id = _resolve_weekly_run_id(cur)
+    cur.execute(
+        """
+        SELECT week, source, rank_spearman, sign_agree, topdecile_hit,
+               sf_coverage, model_coverage, n_hours, n_nodes
+        FROM scoreboard_weekly
+        WHERE run_id = %s
+        ORDER BY week, source
+        """,
+        (run_id,),
+    )
+    rows = cur.fetchall()
     if not rows:
         raise HTTPException(
             status_code=503,
@@ -292,118 +288,90 @@ def build_weekly() -> ScoreboardWeekly:
                 "Load the board first (compute.jobs.backfill_scoreboard)."
             ),
         )
+    return run_id, rows
+
+
+def _build_weekly(
+    run_id: str, rows: list[dict], final_rows: list[dict]
+) -> ScoreboardWeekly:
     return ScoreboardWeekly(
         run_id=run_id,
         primary_source_id="scoreboard_model_backtest_nodal",
         rtc_b_cutover=RTC_B_CUTOVER,
         points=[
             WeeklyPoint(
-                **{
-                    **row,
-                    "source_id": row["source"],
-                    "series_id": _WEEKLY_BY_ID[row["source"]].series_id,
-                }
+                **row,
+                source_id=row["source"],
+                series_id=_WEEKLY_BY_ID[row["source"]].series_id,
             )
             for row in rows
         ],
-        splits=_build_splits(_split_rows(rows, daily_rows)),
+        splits=_build_splits(_split_rows(rows, final_rows)),
         sources=[
             SourceDescriptor(**source.__dict__) for source in WEEKLY_SOURCE_DEFINITIONS
         ],
     )
 
 
-def _resolve_latest_final_daily_run_id(cur) -> str:
-    cur.execute(
-        "SELECT run_id FROM scoreboard_daily WHERE horizon = 1 "
-        "ORDER BY delivery_date DESC, run_id LIMIT 1"
-    )
-    row = cur.fetchone()
-    if row is None:
-        raise HTTPException(
-            status_code=503,
-            detail="no final live grades yet (scoreboard_daily has no horizon=1 rows).",
-        )
-    return row["run_id"]
-
-
-def build_latest_final_daily() -> ScoreboardDaily:
-    """Build the newest fully persisted final grade and comparator rows."""
-    with get_pool().connection() as conn, conn.cursor(row_factory=dict_row) as cur:
-        run_id = _resolve_latest_final_daily_run_id(cur)
-        cur.execute(
-            """
-            SELECT delivery_date, source, horizon, rank_spearman, sign_agree,
-                   topdecile_hit, sf_coverage, model_coverage, n_hours, n_nodes
-            FROM scoreboard_daily
-            WHERE run_id = %s AND horizon = 1
-              AND delivery_date = (
-                  SELECT max(delivery_date)
-                  FROM scoreboard_daily
-                  WHERE run_id = %s AND horizon = 1
-              )
-            ORDER BY delivery_date, source
-            """,
-            (run_id, run_id),
-        )
-        rows = cur.fetchall()
-
-    if not rows:
-        raise HTTPException(
-            status_code=503,
-            detail=(
-                f"no final scoreboard_daily rows for run_id={run_id}. "
-                "Grade a served day first (compute.jobs.grade_forecast_day)."
-            ),
-        )
-    return ScoreboardDaily(
+def _build_live_grade(
+    run_id: str | None, rows: list[dict],
+) -> ScoreboardLiveGrade | None:
+    if run_id is None or not rows:
+        return None
+    latest_date = rows[-1]["delivery_date"]
+    return ScoreboardLiveGrade(
         run_id=run_id,
         primary_source_id="scoreboard_model_served_nodal",
-        horizon=1,
-        selected_delivery_date=rows[0]["delivery_date"],
+        horizon=rows[-1]["horizon"],
+        selected_delivery_date=latest_date,
         points=[
             DailyPoint(
-                **{
-                    **row,
-                    "source_id": row["source"],
-                    "series_id": _DAILY_BY_ID[row["source"]].series_id,
-                }
+                **row,
+                source_id=row["source"],
+                series_id=_DAILY_BY_ID[row["source"]].series_id,
             )
             for row in rows
-        ],
-        sources=[
-            SourceDescriptor(**source.__dict__) for source in DAILY_SOURCE_DEFINITIONS
+            if row["delivery_date"] == latest_date
         ],
     )
 
 
-def build_history(weekly: ScoreboardWeekly) -> ScoreboardHistory:
-    """Build served-day history with weekly points only where daily is absent."""
-    with get_pool().connection() as conn, conn.cursor(row_factory=dict_row) as cur:
-        daily_run_id, daily_rows = _latest_final_daily_rows(cur)
-
-    served_daily_points = [
+def _served_history(daily_rows: list[dict]) -> list[ScoreHistoryPoint]:
+    return [
         ScoreHistoryPoint(
-            **{
-                **row,
-                "source_id": row["source"],
-                "series_id": _DAILY_BY_ID[row["source"]].series_id,
-            },
+            **row,
+            source_id=row["source"],
+            series_id=_DAILY_BY_ID[row["source"]].series_id,
         )
         for row in daily_rows
     ]
+
+
+def _suppressed_weekly_keys(
+    weekly_points: list[WeeklyPoint], daily_rows: list[dict],
+) -> set[tuple[date, str]]:
     served_keys = _served_keys(daily_rows)
-    weekly_points = [
-        ScoreHistoryPoint(**point.model_dump())
-        for point in weekly.points
-        if not _weekly_has_served_coverage(point.week, point.series_id, served_keys)
-    ]
+    return {
+        (point.week, point.series_id)
+        for point in weekly_points
+        if _weekly_has_served_coverage(point.week, point.series_id, served_keys)
+    }
+
+
+def _build_history(
+    weekly: ScoreboardWeekly, daily_run_id: str | None, daily_rows: list[dict],
+) -> ScoreboardHistory:
+    suppressed = _suppressed_weekly_keys(weekly.points, daily_rows)
     return ScoreboardHistory(
         primary_source_id=weekly.primary_source_id,
         weekly_run_id=weekly.run_id,
         daily_run_id=daily_run_id,
-        weekly_points=weekly_points,
-        served_daily_points=served_daily_points,
+        weekly_points=[
+            ScoreHistoryPoint(**point.model_dump())
+            for point in weekly.points
+            if (point.week, point.series_id) not in suppressed
+        ],
+        served_daily_points=_served_history(daily_rows),
         sources=[
             SourceDescriptor(**source.__dict__)
             for source in WEEKLY_SOURCE_DEFINITIONS + DAILY_SOURCE_DEFINITIONS
@@ -414,24 +382,47 @@ def build_history(weekly: ScoreboardWeekly) -> ScoreboardHistory:
 
 
 def build_summary() -> ScoreboardSummaryResponse:
-    """Compose independently available Scoreboard sections."""
-    with ThreadPoolExecutor(max_workers=2) as pool:
-        weekly = pool.submit(soft_fail, build_weekly)
-        daily = pool.submit(soft_fail, build_latest_final_daily)
-        weekly_result = weekly.result()
-        daily_result = daily.result()
-        history_result = (
-            soft_fail(lambda: build_history(weekly_result))
-            if weekly_result is not None
-            else None
+    """Compose both horizons using shared daily and weekly reads."""
+    with get_pool().connection() as conn, conn.cursor(row_factory=dict_row) as cur:
+        weekly_data = soft_fail(lambda: _read_weekly_rows(cur))
+        daily_run_id, daily_rows = _read_daily_rows(cur)
+
+    final_rows = daily_rows[FINAL_HORIZON]
+    preview_rows = daily_rows[PREVIEW_HORIZON]
+
+    final_grade = _build_live_grade(daily_run_id, final_rows)
+    daily = (
+        ScoreboardDaily(
+            **final_grade.model_dump(),
+            sources=[
+                SourceDescriptor(**source.__dict__) for source in DAILY_SOURCE_DEFINITIONS
+            ],
         )
+        if final_grade is not None else None
+    )
+    weekly = history = None
+    weekly_rows = []
+    if weekly_data is not None:
+        weekly_run_id, weekly_rows = weekly_data
+        weekly = _build_weekly(weekly_run_id, weekly_rows, final_rows)
+        history = _build_history(weekly, daily_run_id, final_rows)
+
+    preview = ScoreboardPreview(
+        daily=_build_live_grade(daily_run_id, preview_rows),
+        served_daily_points=_served_history(preview_rows),
+        splits=_build_splits(_split_rows(weekly_rows, preview_rows)),
+        suppressed_weekly_keys=sorted(
+            _suppressed_weekly_keys(weekly.points if weekly else [], preview_rows)
+        ),
+    )
     return ScoreboardSummaryResponse(
-        weekly=weekly_result,
-        daily=daily_result,
-        history=history_result,
+        weekly=weekly,
+        daily=daily,
+        history=history,
+        preview=preview,
         availability={
-            "weekly": availability_status(weekly_result, BootstrapSectionStatus),
-            "daily": availability_status(daily_result, BootstrapSectionStatus),
-            "history": availability_status(history_result, BootstrapSectionStatus),
+            "weekly": availability_status(weekly, BootstrapSectionStatus),
+            "daily": availability_status(daily, BootstrapSectionStatus),
+            "history": availability_status(history, BootstrapSectionStatus),
         },
     )
