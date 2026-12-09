@@ -203,13 +203,12 @@ python -m compute.jobs.daily_forecast --delivery-date tomorrow --run-id mu-all-v
     --horizon 2 --map-run-id map-v1 --to-db
 ```
 
-Grading is embedded. After a successful publish, `daily_forecast` calls
-`grade_forecast_day` itself to grade the most recent fully-realized served day
-on its own horizon's track.
+`ercot-grade` runs at 20:15 UTC and checks DAM inputs for tomorrow's delivery
+day once at startup. If they're ready, it grades both saved forecasts. If any
+are missing, rerun with the original delivery date after ingest completes.
 
 ```
-python -m compute.jobs.grade_forecast_day --delivery-date auto --run-id mu-all-v1 --to-db
-python -m compute.jobs.grade_forecast_day --delivery-date auto --run-id mu-all-v1 --horizon 2 --to-db
+python -m compute.jobs.grade_forecast_day --delivery-date 2026-12-09 --run-id mu-all-v1 --to-db
 ```
 
 Simpler alternative: `exec` into the `compute-shell` pod (`ops/deploy/compute_shell.sh`),
@@ -220,7 +219,7 @@ command there.
 
 Build and deploy the image, then deploy every cronjob
 (`map_refresh_cronjob.yml`, `forecast_cronjob.yml`,
-`forecast_preview_cronjob.yml`) and the `compute-runs` PVC
+`forecast_preview_cronjob.yml`, `grade_cronjob.yml`) and the `compute-runs` PVC
 (`ops/deploy/base/compute/runs-pvc.yml`) if not already applied,
 `./model_cronjobs.sh all` applies all three.
 

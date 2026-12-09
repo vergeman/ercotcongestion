@@ -4,7 +4,7 @@ Type: refactor Branch: refactor/0224-standalone-dam-grading
 
 ## Goal
 
-* Run DAM grading in a standalone `ercot-grade` CronJob at 2:15 p.m. Central and
+* Run DAM grading in a standalone `ercot-grade` CronJob at 20:15 UTC and
   move `ercot-forecast-preview` to 2:30 p.m. Central.
 
 * Grade both saved forecasts for the same delivery day once its DAM results are
@@ -13,7 +13,8 @@ Type: refactor Branch: refactor/0224-standalone-dam-grading
 ## Context
 
 * Both forecast jobs currently grade their own horizon after publishing.
-  Tomorrow’s DAM ingest starts at 2 p.m. Central and runs every 15 minutes.
+  Tomorrow’s DAM ingest starts at 19:00 UTC during Central daylight time or
+  20:00 UTC during Central standard time and runs every 15 minutes.
 
 ## Approach
 
@@ -45,8 +46,7 @@ Type: refactor Branch: refactor/0224-standalone-dam-grading
 
 ### Commit 2 — Move scheduled grading out of forecast jobs
 
-* Add the `ercot-grade` CronJob at 2:15 p.m. in `America/Chicago` with a
-  60-minute Job deadline, including the DAM wait. Wire it into
+* Add the `ercot-grade` CronJob at 20:15 UTC with a 60-minute Job deadline. Wire it into
   `ops/deploy/model_cronjobs.sh` and remove the grading call and `--no-grade`
   from `compute/jobs/daily_forecast.py`.
 
