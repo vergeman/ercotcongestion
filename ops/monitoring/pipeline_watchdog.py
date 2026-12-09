@@ -1,7 +1,7 @@
 """Twice-daily checks for the three production model schedules."""
 import csv
 from dataclasses import dataclass
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, time, timedelta, timezone
 from pathlib import Path
 import argparse
 import logging
@@ -15,10 +15,21 @@ import requests
 from ops.monitoring.email_helper import send_email
 from ops.monitoring.preflight import expected_hours
 
+CENTRAL = ZoneInfo('America/Chicago')
+
+
+@dataclass(frozen=True)
+class Schedule:
+    at: time
+    runtime_minutes: int
+    forecast_horizon: int | None = None
+    weekday: int | None = None
+
+
 SCHEDULES = {
-    'ercot-forecast': (17, 0, 30, 1),
-    'ercot-forecast-preview': (20, 15, 30, 2),
-    'ercot-map-refresh': (18, 0, 60, None),
+    'ercot-forecast': Schedule(time(17), 30, forecast_horizon=1),
+    'ercot-forecast-preview': Schedule(time(20, 30), 30, forecast_horizon=2),
+    'ercot-map-refresh': Schedule(time(18), 60, weekday=6),
 }
 
 
@@ -33,12 +44,13 @@ class Check:
 
 
 def expected_run(name, now):
-    hour, minute, _, horizon = SCHEDULES[name]
-    tick = now.replace(hour=hour, minute=minute, second=0, microsecond=0)
+    schedule = SCHEDULES[name]
+    now = now.astimezone(timezone.utc)
+    tick = datetime.combine(now.date(), schedule.at, tzinfo=timezone.utc)
     if tick > now:
         tick -= timedelta(days=1)
-    if horizon is None:
-        tick -= timedelta(days=(tick.weekday() - 6) % 7)
+    if schedule.weekday is not None:
+        tick -= timedelta(days=(tick.weekday() - schedule.weekday) % 7)
     return tick
 
 
@@ -53,7 +65,7 @@ def instant(value):
 
 def inspect_run(name, tick, now, jobs, pods, suspended):
     # Allow the scheduled run its full runtime before checking it.
-    if now < tick + timedelta(minutes=SCHEDULES[name][2]):
+    if now < tick + timedelta(minutes=SCHEDULES[name].runtime_minutes):
         return [], None
 
     # Match the scheduled run by CronJob owner and scheduled time.
@@ -97,7 +109,7 @@ def inspect_run(name, tick, now, jobs, pods, suspended):
 
 
 def forecast_output(conn, tick, horizon, run_id):
-    day = tick.astimezone(ZoneInfo('America/Chicago')).date() + timedelta(days=horizon)
+    day = tick.astimezone(CENTRAL).date() + timedelta(days=horizon)
     with conn.cursor() as cur:
         cur.execute('SELECT DISTINCT ts FROM forecast_nodal WHERE run_id=%s AND delivery_date=%s AND horizon=%s',
                     (run_id, day, horizon))
@@ -187,11 +199,11 @@ def sf_output(conn, tick):
 
 
 def run_checks(conn, name, tick, now, jobs, pods, cron):
-    deadline = tick + timedelta(minutes=SCHEDULES[name][2])
+    deadline = tick + timedelta(minutes=SCHEDULES[name].runtime_minutes)
     if now < deadline:
         return [Check('schedule', 'WAIT', f'grace period until {deadline.isoformat()}')]
 
-    horizon = SCHEDULES[name][3]
+    horizon = SCHEDULES[name].forecast_horizon
     checks = forecast_output(conn, tick, horizon, 'mu-all-v1') if horizon else sf_output(conn, tick)
     suspended = cron is not None and cron['spec'].get('suspend', False)
     problems, completed = inspect_run(name, tick, now, jobs, pods, suspended)

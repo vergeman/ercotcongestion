@@ -46,6 +46,13 @@ def test_expected_schedules():
     assert expected_run('ercot-map-refresh', TICK).day == 1
 
 
+def test_preview_schedule_keeps_utc_time_across_dst():
+    for month in (7, 11):
+        tick = datetime(2026, month, 2, 20, 30, tzinfo=timezone.utc)
+        assert expected_run('ercot-forecast-preview', tick) == tick
+        assert expected_run('ercot-forecast-preview', tick - timedelta(minutes=1)).date() < tick.date()
+
+
 def test_forecast_reports_each_output():
     conn = MagicMock()
     cur = conn.cursor.return_value.__enter__.return_value

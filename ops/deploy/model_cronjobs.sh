@@ -5,8 +5,7 @@
 # Usage:
 #   ./model_cronjobs.sh [forecast|forecast-preview|grade|map-refresh|watchdog|all]
 #
-# `forecast` is the 17:00 UTC final (horizon 1) tick; `forecast-preview` is the
-# 20:15 UTC preview (horizon 2, t+2) tick. Grading also runs at 20:15 UTC.
+# Final runs at 17:00 UTC, grading at 20:15 UTC, and Preview at 20:30 UTC.
 
 set -euo pipefail
 

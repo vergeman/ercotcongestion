@@ -497,8 +497,8 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--fire-time", default=None,
                    help="the run's covariate-vintage cutoff (ISO instant, any tz — "
                         "0133); defaults to the actual wall clock (live behavior). "
-                        "Pass a historical h2 run's real fire instant (20:15Z on "
-                        "D−2, the live cron's own schedule) for a vintage-faithful "
+                        "Pass a historical h2 run's actual scheduled fire instant "
+                        "on D−2 for a vintage-faithful "
                         "single-day preview backfill — see backfill_forecasts.py, "
                         "which computes this automatically for a date range")
     p.add_argument("--preflight-dry-run", action="store_true")

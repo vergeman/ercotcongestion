@@ -23,7 +23,7 @@ import gc
 import logging
 import os
 import time
-from datetime import timedelta
+from datetime import date, timedelta
 
 import pandas as pd
 import psycopg
@@ -45,16 +45,14 @@ def _dsn() -> str:
             f"user={os.environ['PG_USER']} password={os.environ['PG_PASSWORD']}")
 
 
-def _fire_time_for(dd, horizon: int) -> pd.Timestamp:
-    """The historical fire instant a live run would have had for delivery date
-    `dd`, horizon `horizon` — the live cron's own schedule), fed to
-    `forecast_day`'s `vintage_cutoff` so a re-backfilled day reads only the
-    covariate vintage that run could actually have seen.
-
-    """
+def _fire_time_for(dd: date, horizon: int, preview_schedule_start: date | None = None) -> pd.Timestamp:
+    """Use the scheduled fire instant as the backfill's covariate cutoff."""
+    run_day = dd - timedelta(days=horizon)
     if horizon == 2:
-        return pd.Timestamp(f"{dd - timedelta(days=2)} 20:15", tz="UTC")
-    return pd.Timestamp(f"{dd - timedelta(days=1)} 17:00", tz="UTC")
+        if preview_schedule_start is not None and run_day >= preview_schedule_start:
+            return pd.Timestamp(f"{run_day} 20:30", tz="UTC")
+        return pd.Timestamp(f"{run_day} 20:15", tz="UTC")
+    return pd.Timestamp(f"{run_day} 17:00", tz="UTC")
 
 
 def _existing_dates(dsn: str, run_id: str, horizon: int, lo, hi) -> set:
@@ -88,6 +86,9 @@ def main(argv: list[str] | None = None) -> int:
                         "vintage cutoff, so it stays a genuinely disadvantaged "
                         "preview (0133). The two tracks are independent skip sets "
                         "and never clobber each other's rows (0123).")
+    p.add_argument("--preview-schedule-start", type=date.fromisoformat,
+                   help="first run date at 20:30 UTC (YYYY-MM-DD); "
+                        "earlier preview runs use the historical 20:15 UTC cutoff")
     p.add_argument("--map-run-id", default=MAP_RUN_ID)
     p.add_argument("--to-db", action="store_true",
                    help="write forecast_nodal + forecast_sf_artifact per day; without "
@@ -142,7 +143,7 @@ def main(argv: list[str] | None = None) -> int:
     t0 = time.perf_counter()
     for D in todo:
         dd = D.date()
-        fire_time = _fire_time_for(dd, args.horizon)
+        fire_time = _fire_time_for(dd, args.horizon, args.preview_schedule_start)
         try:
             # Fresh connection per day: a per-day refit is minutes of CPU with no DB
             # traffic, long enough that a shared long-lived connection can be dropped

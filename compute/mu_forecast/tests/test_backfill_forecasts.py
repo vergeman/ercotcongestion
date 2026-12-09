@@ -40,10 +40,15 @@ def test_preview_fire_time_is_well_before_dam_close_a_real_cap():
     assert _fire_time_for(d, 2) < dam_close(pd.Timestamp(d))
 
 
-def test_fire_times_are_dst_stable_utc_clock_times():
-    """The cron fires at a fixed UTC instant regardless of the CT DST offset —
-    unlike the CT delivery-day boundary itself, these are not CT-anchored."""
+def test_final_and_legacy_preview_keep_fixed_utc_fire_times():
     assert _fire_time_for(date(2026, 3, 9), 1) == pd.Timestamp(
         "2026-03-08 17:00", tz="UTC")
     assert _fire_time_for(date(2026, 11, 2), 2) == pd.Timestamp(
         "2026-10-31 20:15", tz="UTC")
+
+
+def test_preview_cutover_uses_run_day_and_fixed_utc_time():
+    first_run = date(2026, 7, 25)
+    assert _fire_time_for(date(2026, 7, 26), 2, first_run) == pd.Timestamp("2026-07-24T20:15Z")
+    assert _fire_time_for(date(2026, 7, 27), 2, first_run) == pd.Timestamp("2026-07-25T20:30Z")
+    assert _fire_time_for(date(2026, 11, 3), 2, first_run) == pd.Timestamp("2026-11-01T20:30Z")

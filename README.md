@@ -100,7 +100,8 @@ Several Kubernetes CronJobs in [`ops/deploy/jobs`](ops/deploy/jobs):
 |--------------------------|-------------------|----------------------------------------------------------------------------------------------|
 | `ercot-ingest`           | Every 15 minutes  | Runs `ercot_ingest/live_updater.py --once` to ingest current ERCOT inputs.                   |
 | `ercot-forecast`         | Daily, 17:00 UTC  | Fits and publishes the T+1 final nodal congestion forecast.                                  |
-| `ercot-forecast-preview` | Daily, 20:15 UTC  | Publishes the T+2 preview forecast, preserved separately from the final.                     |
+| `ercot-forecast-preview` | Daily, 20:30 UTC | Publishes the T+2 preview forecast, preserved separately from the final.                      |
+| `ercot-grade`            | Daily, 20:15 UTC | Grades both forecasts for the next delivery day if DAM inputs are ready at startup.          |
 | `ercot-map-refresh`      | Sunday, 18:00 UTC | Refreshes the rolling shift-factor map, its geographic footprints, and evaluation artifacts. |
 
 The weekly map (`ercot-map-refresh`) calculates the shift factor relationship

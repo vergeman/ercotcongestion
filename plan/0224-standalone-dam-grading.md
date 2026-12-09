@@ -5,7 +5,7 @@ Type: refactor Branch: refactor/0224-standalone-dam-grading
 ## Goal
 
 * Run DAM grading in a standalone `ercot-grade` CronJob at 20:15 UTC and
-  move `ercot-forecast-preview` to 2:30 p.m. Central.
+  move `ercot-forecast-preview` to 20:30 UTC.
 
 * Grade both saved forecasts for the same delivery day once its DAM results are
   ingested. Show the final grade on the map alongside final forecast prices.
@@ -50,16 +50,14 @@ Type: refactor Branch: refactor/0224-standalone-dam-grading
   `ops/deploy/model_cronjobs.sh` and remove the grading call and `--no-grade`
   from `compute/jobs/daily_forecast.py`.
 
-### Commit 3 — Move the preview to 2:30 p.m. Central
+### Commit 3 — Move the preview to 20:30 UTC
 
-* Set the preview CronJob to 2:30 p.m. in `America/Chicago` and update
-  `ops/monitoring/pipeline_watchdog.py` to expect the same Central start time
-  year-round. Preserve historical preview backfill cutoffs across the schedule
-  change.
+* Set the preview CronJob to 20:30 UTC and update
+  `ops/monitoring/pipeline_watchdog.py` to expect the same start time. Preserve
+  historical preview backfill cutoffs across the schedule change.
 
-* Keep the 15-minute stagger to reduce overlap on typical days. A delayed DAM
-  ingest can keep grading active past 2:30 p.m., and Preview keeps its existing
-  DAM readiness gate.
+* Keep the 15-minute stagger to reduce overlap on typical days. Grading can still
+  run past 20:30 UTC. Preview keeps its existing DAM readiness gate.
 
 ### Commit 4 — Monitor grading in the pipeline watchdog
 
@@ -86,7 +84,7 @@ Type: refactor Branch: refactor/0224-standalone-dam-grading
 ## Acceptance
 
 * [ ] Forecast jobs publish independently of grading. The two afternoon jobs
-      start at 2:15 and 2:30 p.m. Central year-round.
+      start at 20:15 and 20:30 UTC year-round.
 
 * [ ] Verify both date forms and that missing DAM inputs cause an immediate
       nonzero exit after one check, with the missing inputs in the log.
