@@ -1,12 +1,13 @@
 import { useEffect, useMemo, useReducer } from "react";
 import { fetchScoreboardSummary } from "../../api/scoreboard";
-import type { ScoreboardDaily, ScoreboardHistory, ScoreboardWeekly } from "../../api/types";
+import type { ScoreboardDaily, ScoreboardHistory, ScoreboardPreview, ScoreboardWeekly } from "../../api/types";
 import type { ConnectionState } from "../../hooks/useExplorerSession";
 
 type ScoreboardState = {
   weekly: ScoreboardWeekly | null;
   daily: ScoreboardDaily | null;
   history: ScoreboardHistory | null;
+  preview: ScoreboardPreview | null;
   backtestLoading: boolean;
   liveLoading: boolean;
   backtestError: boolean;
@@ -18,7 +19,7 @@ type ScoreboardState = {
 type Action = { type: "patch"; patch: Partial<ScoreboardState> };
 
 const initialState: ScoreboardState = {
-  weekly: null, daily: null, history: null,
+  weekly: null, daily: null, history: null, preview: null,
   backtestLoading: true, liveLoading: true, backtestError: false, liveError: false,
   connectionState: "loading", lastUpdated: null,
 };
@@ -48,6 +49,7 @@ export function useScoreboard() {
               weekly: summary?.weekly ?? null,
               daily: summary?.daily ?? null,
               history: summary?.history ?? null,
+              preview: summary?.preview ?? null,
               backtestLoading: false,
               liveLoading: false,
               lastUpdated: new Date(),
@@ -58,7 +60,7 @@ export function useScoreboard() {
       .catch((error: unknown) => {
         if (!controller.signal.aborted && !isAbort(error)) {
           dispatch({ type: "patch", patch: {
-            weekly: null, daily: null, history: null,
+            weekly: null, daily: null, history: null, preview: null,
             backtestLoading: false, liveLoading: false, backtestError: true, liveError: true,
           } });
         }

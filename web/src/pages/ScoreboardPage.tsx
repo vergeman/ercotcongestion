@@ -1,3 +1,4 @@
+import { useMemo, useState } from "react";
 import HeaderNav from "../components/layout/HeaderNav";
 import HeaderStatus from "../components/layout/HeaderStatus";
 import Tooltip from "../components/ui/Tooltip";
@@ -11,20 +12,28 @@ import { SplitTable } from "../features/scoreboard/SplitTable";
 import { Glossary } from "../features/scoreboard/Glossary";
 import "../features/scoreboard/scoreboard.css";
 
-// The full backtest scoreboard page
-//
-// All record spans all time; served daily grades take precedence over weekly fallback.
-
 export default function ScoreboardPage() {
+  const [previewSelected, setPreviewSelected] = useState(false);
   const [controls, dispatchControls] = useScoreboardControls();
   const {
-    weekly, daily, history, backtestLoading, liveLoading, liveError,
+    weekly, daily, history, preview, backtestLoading, liveLoading, liveError,
     connectionState, lastUpdated,
-  } =
-    useScoreboard();
+  } = useScoreboard();
 
-  const chartWidth = weekly ? undefined : undefined; // width measured inside chart
-  void chartWidth;
+  const horizon = previewSelected ? "Preview" : "Final";
+  const grade = previewSelected ? preview?.daily : daily;
+  const splits = previewSelected ? preview?.splits : weekly?.splits;
+  const servedDailyPoints = previewSelected ? preview?.served_daily_points : history?.served_daily_points;
+  const previewWeeklyPoints = useMemo(() => {
+    if (!weekly || !preview) return undefined;
+    const suppressed = new Set(
+      preview.suppressed_weekly_keys.map(([week, seriesId]) => `${week}|${seriesId}`)
+    );
+    return weekly.points
+      .filter((point) => !suppressed.has(`${point.week}|${point.series_id}`))
+      .map((point) => ({ ...point, delivery_date: null }));
+  }, [weekly, preview]);
+  const weeklyPoints = previewSelected ? previewWeeklyPoints : history?.weekly_points;
 
   return (
     <div className="sb-page">
@@ -35,14 +44,22 @@ export default function ScoreboardPage() {
 
       <div className="sb-body">
         <main className="sb-main">
-          {/* The live half — rendered independently of the backtest board */}
-          {daily && (
-            <LiveGradePanel
-              daily={daily}
-            />
-          )}
-          {!liveLoading && liveError && (
-            <div className="sb-empty label">live grades could not be loaded.</div>
+          <div className="sb-horizon-control">
+            <select
+              className="sb-horizon-select"
+              aria-label="Forecast horizon"
+              value={horizon}
+              onChange={(event) => setPreviewSelected(event.currentTarget.value === "Preview")}
+            >
+              <option value="Final">Final</option>
+              <option value="Preview">Preview</option>
+            </select>
+          </div>
+          {grade && <LiveGradePanel daily={grade} />}
+          {!liveLoading && !grade && (
+            <div className="sb-empty label" role="status">
+              {liveError ? `${horizon} grades could not be loaded.` : `No ${horizon} grades available.`}
+            </div>
           )}
 
           {backtestLoading && <div className="sb-empty label">loading…</div>}
@@ -57,12 +74,13 @@ export default function ScoreboardPage() {
               <ScoreboardControls state={controls} dispatch={dispatchControls} />
 
               <div className="sb-section-h label">
-                Track record · served daily grades with weekly fallback ({METRICS[controls.metric].label})
+                Track record · {horizon} daily grades with weekly fallback ({METRICS[controls.metric].label})
               </div>
-              {history ? (
+              {weeklyPoints && servedDailyPoints ? (
                 <SeriesChart
-                  weeklyPoints={history.weekly_points}
-                  servedDailyPoints={history.served_daily_points}
+                  key={horizon}
+                  weeklyPoints={weeklyPoints}
+                  servedDailyPoints={servedDailyPoints}
                   metric={controls.metric}
                   cutover={weekly.rtc_b_cutover}
                 />
@@ -89,13 +107,13 @@ export default function ScoreboardPage() {
                 placement="bottom"
                 tip="Each cell is an independent hours-weighted pool. Served daily grades take precedence; weekly grades fill only weeks with no served coverage."
               >
-                Track record · pooled pre/post-RTC+B (
+                Track record · {horizon} pooled pre/post-RTC+B (
                 {METRICS[controls.metric].label})
               </Tooltip>
               <div className="sb-section-copy">
-                Served grades are authoritative; weekly grades are used when daily grades are unavailable. Results reflect all scored hours; a full week is weighted 7× a day.
+                Weekly grades fill gaps in {horizon} daily coverage. Results are weighted by scored hours.
               </div>
-              <SplitTable weekly={weekly} metric={controls.metric} />
+              {splits && <SplitTable splits={splits} sources={weekly.sources} metric={controls.metric} />}
             </>
           )}
         </main>

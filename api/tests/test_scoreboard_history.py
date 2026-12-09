@@ -25,19 +25,18 @@ def _board(*points):
     )
 
 
-def test_history_returns_weekly_fallback_and_final_served_points(fake_pool):
-    fake_pool.cursor.queue([
-        {"run_id": "served-v2"},
-    ])
-    fake_pool.cursor.queue([
-        _daily(date(2026, 7, 18), rank_spearman=0.4),
-        _daily(date(2026, 7, 19), rank_spearman=0.5),
-    ])
-
-    history = scoreboard_service.build_history(_board(
-        _weekly(date(2026, 7, 4), rank_spearman=0.2),
-        _weekly(date(2026, 7, 11), rank_spearman=0.3),
-    ))
+def test_history_returns_weekly_fallback_and_final_served_points():
+    history = scoreboard_service._build_history(
+        _board(
+            _weekly(date(2026, 7, 4), rank_spearman=0.2),
+            _weekly(date(2026, 7, 11), rank_spearman=0.3),
+        ),
+        "served-v2",
+        [
+            _daily(date(2026, 7, 18), rank_spearman=0.4),
+            _daily(date(2026, 7, 19), rank_spearman=0.5),
+        ],
+    )
 
     assert history.weekly_run_id == "walk-v1"
     assert history.daily_run_id == "served-v2"
@@ -55,15 +54,16 @@ def test_history_returns_weekly_fallback_and_final_served_points(fake_pool):
     ]
 
 
-def test_history_prefers_served_points_over_overlapping_weekly_points(fake_pool):
-    fake_pool.cursor.queue([{"run_id": "served-v2"}])
-    fake_pool.cursor.queue([_daily(date(2026, 7, 15), rank_spearman=0.5)])
-
-    history = scoreboard_service.build_history(_board(
-        _weekly(date(2026, 7, 4), rank_spearman=0.2),
-        _weekly(date(2026, 7, 11), rank_spearman=0.3),
-        _weekly(date(2026, 7, 11), source="persistence", rank_spearman=0.4),
-    ))
+def test_history_prefers_served_points_over_overlapping_weekly_points():
+    history = scoreboard_service._build_history(
+        _board(
+            _weekly(date(2026, 7, 4), rank_spearman=0.2),
+            _weekly(date(2026, 7, 11), rank_spearman=0.3),
+            _weekly(date(2026, 7, 11), source="persistence", rank_spearman=0.4),
+        ),
+        "served-v2",
+        [_daily(date(2026, 7, 15), rank_spearman=0.5)],
+    )
 
     assert [(point.week, point.series_id) for point in history.weekly_points] == [
         (date(2026, 7, 4), "model"),
@@ -74,34 +74,14 @@ def test_history_prefers_served_points_over_overlapping_weekly_points(fake_pool)
     ]
 
 
-def test_history_selects_h1_only(fake_pool):
-    fake_pool.cursor.queue([{"run_id": "served-v1"}])
-    fake_pool.cursor.queue([_daily(date(2026, 7, 18))])
-
-    scoreboard_service.build_history(_board(_weekly(date(2026, 7, 11))))
-
-    assert "WHERE horizon = 1" in fake_pool.cursor.queries[0][0]
-    assert "horizon = 1" in fake_pool.cursor.queries[1][0]
-
-
-def test_history_keeps_backtest_when_no_final_grade_exists(fake_pool):
-    fake_pool.cursor.queue([])
-
-    history = scoreboard_service.build_history(_board(_weekly(date(2026, 7, 11))))
+def test_history_keeps_backtest_when_no_final_grade_exists():
+    history = scoreboard_service._build_history(
+        _board(_weekly(date(2026, 7, 11))), None, []
+    )
 
     assert history.daily_run_id is None
     assert history.served_daily_points == []
     assert [p.week for p in history.weekly_points] == [date(2026, 7, 11)]
-
-
-def test_history_preserves_independent_weekly_and_daily_run_provenance(fake_pool):
-    fake_pool.cursor.queue([{"run_id": "served-v3"}])
-    fake_pool.cursor.queue([_daily(date(2026, 7, 18))])
-
-    history = scoreboard_service.build_history(_board(_weekly(date(2026, 7, 11))))
-
-    assert history.weekly_run_id == "walk-v1"
-    assert history.daily_run_id == "served-v3"
 
 
 def test_summary_exposes_scoreboard_history_schemas(client):

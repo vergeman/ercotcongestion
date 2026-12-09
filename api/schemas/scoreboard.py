@@ -101,26 +101,19 @@ class DailyPoint(BaseModel):
     n_nodes: int | None = None
 
 
-class ScoreboardDaily(BaseModel):
-    """The newest final live grade for one run.
-
-    ``run_id`` is the model version being graded live (the same version the
-    forecast served).
-
-    ``primary_source`` identifies the model series the page foregrounds; every
-    source rides along in ``points`` regardless, so the client can never render
-    a lone model figure.
-
-    ``selected_delivery_date`` and ``horizon`` make the selected final forecast
-    explicit.
-
-    """
+class ScoreboardLiveGrade(BaseModel):
+    """The newest served grade and comparator rows for one horizon and run."""
 
     run_id: str
     primary_source_id: str
     horizon: int
     selected_delivery_date: date
     points: list[DailyPoint]
+
+
+class ScoreboardDaily(ScoreboardLiveGrade):
+    """Final live grade with the shared daily source descriptors."""
+
     sources: list[SourceDescriptor] = Field(default_factory=list)
 
 
@@ -154,18 +147,20 @@ class ScoreboardHistory(BaseModel):
     sources: list[SourceDescriptor] = Field(default_factory=list)
 
 
+class ScoreboardPreview(BaseModel):
+    """Preview grades and pooling from the same daily run as Final."""
+
+    daily: ScoreboardLiveGrade | None
+    served_daily_points: list[ScoreHistoryPoint]
+    splits: list[WeeklySplit]
+    suppressed_weekly_keys: list[tuple[date, str]]  # (week, series_id)
+
+
 class ScoreboardSummaryResponse(BaseModel):
-    """One bundled payload for the Scoreboard page summary.
-
-    ``weekly`` reads ``scoreboard_weekly``; ``daily`` is the latest final served
-    grade and the final served tail of ``history`` resolves independently from
-    ``scoreboard_daily``.
-
-    A field is ``null`` exactly when its source section would 503.
-
-    """
+    """Shared weekly observations and served grades for both horizons."""
 
     weekly: ScoreboardWeekly | None
     daily: ScoreboardDaily | None
     history: ScoreboardHistory | None
+    preview: ScoreboardPreview
     availability: dict[str, BootstrapSectionStatus]

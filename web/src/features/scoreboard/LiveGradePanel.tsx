@@ -1,19 +1,16 @@
 import { useMemo } from "react";
-import type { ScoreboardDaily, DailyPoint } from "../../api/types";
+import type { ScoreboardLiveGrade, DailyPoint } from "../../api/types";
 import { fmtDay } from "./format";
 
-// "How did the latest served forecast do." The server selects the newest final
-// grade and its comparator rows.
-
-// The graded currencies foregrounded for the latest final day. All
 const LIVE_METRICS: { name: keyof DailyPoint; label: string }[] = [
   { name: "rank_spearman", label: "Rank ρ" },
   { name: "sign_agree", label: "Sign Agreement" },
   { name: "topdecile_hit", label: "Top-Decile Hit" },
 ];
 
-export function LiveGradePanel({ daily }: { daily: ScoreboardDaily }) {
-  const selected = daily.selected_delivery_date ?? daily.points[0]?.delivery_date;
+export function LiveGradePanel({ daily }: { daily: ScoreboardLiveGrade }) {
+  const selected = daily.selected_delivery_date;
+  const days = daily.horizon;
   const bySource = useMemo(() => {
     const m = new Map<string, DailyPoint>();
     for (const p of daily.points) {
@@ -35,10 +32,12 @@ export function LiveGradePanel({ daily }: { daily: ScoreboardDaily }) {
 
   return (
     <section className="sb-live">
-      <div className="sb-section-h label">Live · latest final served grade</div>
+      <div className="sb-section-h label">
+        Live · calculated {days} {days === 1 ? "day" : "days"} before delivery
+      </div>
       <div className="sb-live__head">
         <span className="sb-live__ctx label">
-          Final served {selected ? fmtDay(selected) : "grade"}
+          Delivery {fmtDay(selected)}
         </span>
         <div className="sb-live__meta">
           <span className="sb-live__ctx label">

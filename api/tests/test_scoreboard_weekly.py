@@ -116,3 +116,21 @@ def test_splits_drop_weekly_aggregate_when_served_day_overlaps_week():
     assert post.n_weeks == 0
     assert post.n_days == 1
     assert model.rank_spearman == pytest.approx(0.2)
+
+
+def test_splits_count_days_independently_on_each_side_of_cutover():
+    rows = [
+        {
+            "period": day,
+            "cadence": "served_daily",
+            "source": "scoreboard_model_backtest_nodal",
+            "rank_spearman": 0.5,
+            "sign_agree": 0.5,
+            "topdecile_hit": 0.5,
+            "n_hours": 24,
+        }
+        for day in [date(2025, 12, 4), date(2025, 12, 5), date(2025, 12, 6)]
+    ]
+    assert {split.label: split.n_days for split in _build_splits(rows)} == {
+        "all": 3, "pre_rtc_b": 1, "post_rtc_b": 2,
+    }

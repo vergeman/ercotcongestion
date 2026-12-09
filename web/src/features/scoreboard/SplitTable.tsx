@@ -1,4 +1,4 @@
-import type { ScoreboardWeekly } from "../../api/types";
+import type { SourceDescriptor, WeeklySplit } from "../../api/types";
 import { METRICS, type MetricKey } from "./scoreboardControlsState";
 import { SERIES } from "./seriesMeta";
 
@@ -10,15 +10,17 @@ const SPLIT_LABELS: Record<string, string> = {
 
 // Pooled pre/post-RTC+B split table.
 export function SplitTable({
-  weekly,
+  splits,
+  sources,
   metric,
 }: {
-  weekly: ScoreboardWeekly;
+  splits: WeeklySplit[];
+  sources: SourceDescriptor[];
   metric: MetricKey;
 }) {
   const meta = METRICS[metric];
   const val = (label: string, source: string): number | null => {
-    const sp = weekly.splits
+    const sp = splits
       .find((s) => s.label === label)
       ?.sources.find((x) => x.series_id === source);
     const v = sp ? (sp[metric] as number | null) : null;
@@ -30,11 +32,11 @@ export function SplitTable({
         <span className="sb-h" />
         {SERIES.map((s) => (
           <span key={s.seriesId} className="sb-h" style={{ color: s.color }}>
-            {weekly.sources.find((source) => source.series_id === s.seriesId)?.label ?? s.seriesId}
+            {sources.find((source) => source.series_id === s.seriesId)?.label ?? s.seriesId}
           </span>
         ))}
 
-        {weekly.splits.map((sp) => {
+        {splits.map((sp) => {
           const m = val(sp.label, "model");
           const p = val(sp.label, "persistence");
           const modelLeads =
@@ -47,8 +49,8 @@ export function SplitTable({
               style={{ display: "contents" }}
             >
               <span className="sb-cat label">
-                {SPLIT_LABELS[sp.label] ?? sp.label} · {sp.n_weeks}w
-                {sp.n_days > 0 ? ` + ${sp.n_days}d` : ""}
+                {SPLIT_LABELS[sp.label] ?? sp.label}
+                {sp.n_days > 0 ? ` · ${sp.n_days} days` : ""}
               </span>
               <span className="sb-v" data-lead={modelLeads}>
                 {m == null ? "—" : meta.fmt(m)}

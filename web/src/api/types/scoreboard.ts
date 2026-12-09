@@ -83,13 +83,15 @@ export interface DailyPoint {
   n_nodes: number | null;
 }
 
-export interface ScoreboardDaily {
+export interface ScoreboardLiveGrade {
   run_id: string;
   primary_source_id: string;
-  // The track `points` grades; this summary section is always the final track.
   horizon: number;
   selected_delivery_date: string;
   points: DailyPoint[];
+}
+
+export interface ScoreboardDaily extends ScoreboardLiveGrade {
   sources: SourceDescriptor[];
 }
 
@@ -117,6 +119,13 @@ export interface ScoreboardHistory {
   sources: SourceDescriptor[];
 }
 
+export interface ScoreboardPreview {
+  daily: ScoreboardLiveGrade | null;
+  served_daily_points: ScoreHistoryPoint[];
+  splits: WeeklySplit[];
+  suppressed_weekly_keys: [week: string, seriesId: string][];
+}
+
 // /scoreboard/summary — one bundled payload for the Scoreboard page's load-time
 // requests. `availability` makes every nullable section's soft-fail state
 // explicit.
@@ -124,5 +133,6 @@ export interface ScoreboardSummary {
   weekly: ScoreboardWeekly | null;
   daily: ScoreboardDaily | null;
   history: ScoreboardHistory | null;
+  preview: ScoreboardPreview;
   availability: Record<string, BootstrapSectionStatus>;
 }
