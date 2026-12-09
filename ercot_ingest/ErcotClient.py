@@ -20,7 +20,7 @@ from psycopg.rows import dict_row
 from loaders import (ERCOT_TZ,
                      load_outages,
                      load_dam_spp, load_dam_shadow_prices, load_dam_lambda,
-                     load_sced_lambda, load_load_forecast,
+                     load_load_forecast,
                      print_recent_outages)
 
 load_dotenv()
@@ -266,17 +266,6 @@ def main():
     print(f"  {len(dam_lambda)} rows")
 
     #
-    # SCED System Lambda
-    #
-
-    print("\nFetching NP6-322-CD…")
-    sced_lambda = client.get(
-        "/np6-322-cd/sced_system_lambda",
-        SCEDTimestampFrom=iso_from, SCEDTimestampTo=iso_to,
-    )
-    print(f"  {len(sced_lambda)} rows")
-
-    #
     # 7-Day Load Forecast by Weather Zone
     #
 
@@ -298,14 +287,12 @@ def main():
         n_dam_spp = load_dam_spp(conn, dam_spp)
         n_dam_shadow = load_dam_shadow_prices(conn, dam_shadow)
         n_dam_lambda = load_dam_lambda(conn, dam_lambda)
-        n_sced_lambda = load_sced_lambda(conn, sced_lambda)
         n_load_fcst = load_load_forecast(conn, load_fcst)
         conn.commit()
         print(f"  outages_zonal:            {n_outages} inserted")
         print(f"  ercot_dam_spp:            {n_dam_spp} inserted")
         print(f"  ercot_dam_shadow_prices:  {n_dam_shadow} inserted")
         print(f"  dam_system_lambda:        {n_dam_lambda} inserted")
-        print(f"  sced_system_lambda:       {n_sced_lambda} inserted")
         print(f"  load_forecast_zonal:      {n_load_fcst} inserted")
 
         print("\n--- Verification queries ---")
