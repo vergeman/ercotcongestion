@@ -23,9 +23,7 @@ metadata:
   name: ercot-forecast
   namespace: ercotstress
 spec:
-  # Daily at 17:00 UTC. Cron runs in the cluster's local timezone (k3s default:
-  # UTC), which is fixed year-round — so the CT wall-clock this fires at shifts
-  # with DST:
+  # Daily at 17:00 UTC year-round. Central time shifts with DST.
   #   CDT (summer, UTC-5): 17:00 UTC = 12:00 CDT
   #   CST (winter, UTC-6): 17:00 UTC = 11:00 CST
   # Both land >=1h past DAM close (10:00 CT) and past the every-15-min ingest of
@@ -40,6 +38,7 @@ spec:
   # fires does not change what it produces. Before adding a late cutoff, read
   # "When you run it does not change what it produces" in compute/README.md.
   schedule: "0 17 * * *"
+  timeZone: Etc/UTC
 
   # If a previous run is still going, skip this slot. A refit + fit + propagate
   # should never overlap itself.

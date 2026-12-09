@@ -78,25 +78,27 @@ Type: refactor Branch: refactor/0224-standalone-dam-grading
 ## Scope control
 
 * Keep scoring formulas, forecast publication behavior, and the existing
-  final-only map scorecard. Track the Scoreboard toggle separately in 0225.
+  final-only map scorecard. Track the Scoreboard toggle separately in 0226.
 
 ## Acceptance
 
-* [ ] Forecast jobs publish independently of grading. The two afternoon jobs
-      start at 20:15 and 20:30 UTC year-round.
+* [x] Forecast jobs publish independently of grading. The two afternoon jobs
+      are scheduled for 20:15 and 20:30 UTC year-round.
 
-* [ ] Verify both date forms and that missing DAM inputs cause an immediate
+* [x] Verify both date forms and that missing DAM inputs cause an immediate
       nonzero exit after one check, with the missing inputs in the log.
 
-* [ ] Verify a missing Preview still allows Final to commit. Verify an
+* [x] Verify a missing Preview still allows Final to commit. Verify an
       explicit-date retry fills the missing horizon and repairs Brief outputs
       while preserving completed Scoreboard grades.
 
-* [ ] Verify the map still displays only the final grade for the selected day.
+* [x] Verify the map still displays only the final grade for the selected day.
 
-* [ ] Verify the watchdog passes when all three sources exist for both horizons,
+* [x] Verify the watchdog passes when all three sources exist for both horizons,
       alerts on a missing source even with a completed Job, and clears the
       alert after repair.
 
-* [ ] Verify the 21:30 UTC watchdog check falls after the 21:15 UTC grading
+* [x] Verify the 21:30 UTC watchdog check falls after the 21:15 UTC grading
       deadline year-round.
+
+Verified with manifest checks and automated grader, map scorecard, and watchdog tests.
