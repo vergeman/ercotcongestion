@@ -23,8 +23,7 @@ from ErcotClient import ErcotClient, PG_DSN
 from loaders import (ERCOT_TZ,
                      load_zonal_lmp, load_outages,
                      load_load_by_zone, load_wind_hourly, load_solar_hourly,
-                     load_dam_spp, load_dam_shadow_prices, load_dam_lambda,
-                     load_sced_lambda)
+                     load_dam_spp, load_dam_shadow_prices, load_dam_lambda)
 
 
 ENDPOINTS = {
@@ -103,13 +102,6 @@ ENDPOINTS = {
         "to_param": "deliveryDateTo",
         "param_format": "date",
         "daily_settled": True,
-    },
-    "sced_lambda": {
-        "path": "/np6-322-cd/sced_system_lambda",
-        "loader": load_sced_lambda,
-        "from_param": "SCEDTimestampFrom",
-        "to_param": "SCEDTimestampTo",
-        "param_format": "datetime",
     },
     # The vintaged forecasts (load NP3-561-CD, wind NP4-742-CD, solar NP4-745-CD) are
     # deliberately NOT ingested here. Fetched by posting time over a whole-day window,

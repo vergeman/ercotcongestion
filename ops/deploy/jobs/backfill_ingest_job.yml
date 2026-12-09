@@ -3,7 +3,7 @@
 # Runs two drivers in sequence:
 #   backfill.py            — whole-day windows for the public-report endpoints
 #                            (zonal_lmp, outages, loads, wind, solar, dam_spp,
-#                            dam_shadow, dam_lambda, sced_lambda).
+#                            dam_shadow, dam_lambda).
 #   backfill_dam_close.py  — the single forecast vintage admissible at DAM close
 #                            (load/wind/solar 7-day forecasts).
 #

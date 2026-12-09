@@ -582,31 +582,6 @@ def load_dam_lambda(conn, df: pd.DataFrame) -> int:
         return cur.rowcount
 
 
-def load_sced_lambda(conn, df: pd.DataFrame) -> int:
-    """Load NP6-322-CD: SCED System Lambda. ~5-min grain (~288 rows/day)."""
-    if df.empty:
-        return 0
-
-    records = []
-    for _, r in df.iterrows():
-        rhf = bool(r.get("repeatedHourFlag", False))
-        records.append((
-            _ercot_ts_to_utc(r["SCEDTimestamp"], rhf), rhf,
-            _f(r["systemLambda"]),
-        ))
-
-    sql = """
-        INSERT INTO sced_system_lambda (
-            sced_timestamp, repeated_hour_flag, system_lambda
-        ) VALUES (%s, %s, %s)
-        ON CONFLICT (sced_timestamp, repeated_hour_flag) DO UPDATE SET
-            system_lambda = EXCLUDED.system_lambda
-    """
-    with conn.cursor() as cur:
-        cur.executemany(sql, records)
-        return cur.rowcount
-
-
 def load_load_forecast(conn, df: pd.DataFrame) -> int:
     """Load NP3-561-CD: Seven-Day Load Forecast by Weather Zone.
 

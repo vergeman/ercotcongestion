@@ -34,7 +34,6 @@
 |-----------------------|------------|------------------|
 | dam_spp               | np4-190-cd | 1 day            |
 | dam_lambda            | np4-523-cd | 1 day            |
-| sced lambda           | np6-322-cd | 5 min            |
 | load_forecast         |            | hourly           |
 | wind/solar            |            | hourly           |
 | outage                |            | hourly           |
