@@ -98,7 +98,7 @@ export interface MapLinkSpec extends MapViewState {
   autoPlay?: boolean;
 }
 
-const formatCoordinate = (value: Date) => `${value.toISOString().slice(0, 13)}Z`;
+export const formatCoordinate = (value: Date) => `${value.toISOString().slice(0, 13)}Z`;
 
 export function buildMapLink(spec: MapLinkSpec): string {
   const params = mapViewStateParams(spec);

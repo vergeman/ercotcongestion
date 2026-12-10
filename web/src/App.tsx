@@ -33,9 +33,13 @@ export function ExplorerApp() {
     routerNavigate({ pathname: "/matrix", search: next.toString() });
   }, [location.search, routerNavigate]);
 
-  const { session } = useSharedExplorer();
+  const { session, cursor } = useSharedExplorer();
   const { timestamps, currentIndex, connectionState, lastUpdated } = session;
-  const autoPlayRequested = hasAutoPlayRequest(location.search);
+  // Let the explorer publish its loaded window before consuming the request.
+  const autoPlayRequested = hasAutoPlayRequest(location.search)
+    && cursor.t?.getTime() === timestamps[currentIndex]?.getTime()
+    && cursor.ws?.getTime() === timestamps[0]?.getTime()
+    && cursor.we?.getTime() === timestamps.at(-1)?.getTime();
   const consumeAutoPlay = useCallback(() => {
     routerNavigate(
       { pathname: location.pathname, search: stripAutoPlay(location.search) },
@@ -75,7 +79,9 @@ export function ExplorerApp() {
         </>
       )}
 
+      {/* Start with playback paused on ordinary workspace switches. */}
       <ExplorerScrubber
+        key={workspace}
         session={session}
         autoPlay={autoPlayRequested}
         onAutoPlayConsumed={consumeAutoPlay}

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { useLocation } from "react-router-dom";
 import type { BriefSelection } from "../lib/briefSelection";
 import HeaderNav from "../components/layout/HeaderNav";
 import HeaderStatus from "../components/layout/HeaderStatus";
@@ -44,6 +45,7 @@ const priceDirection = (congestion: number | null) =>
 
 export default function BriefPage() {
   const isMobile = useMediaQuery(MOBILE_BREAKPOINT);
+  const { search } = useLocation();
   const cursor = useTimeCursor();
   const cursorDay = cursor.t ? formatCT(cursor.t, "yyyy-MM-dd") : null;
   const [detailsRetry, setDetailsRetry] = useState(0);
@@ -82,10 +84,7 @@ export default function BriefPage() {
     queueMicrotask(() => setSelection(null));
   }, [deliveryDay]);
 
-  // A cold visit has no coordinate.  The hero supplies an exact delivery-day
-  // cursor; write all three fields so the first URL is immediately shareable.
-  // Preserve a complete coordinate handed over by Map/Matrix, including its
-  // wider load window.
+  // Fill gaps in incoming links. The date picker can replace the entire window.
   useEffect(() => {
     if (!hero?.available || !hero.cursor) return;
     const heroDay = hero.provenance?.delivery_date;
@@ -96,9 +95,9 @@ export default function BriefPage() {
     if (!replaceWithHeroCursor && cursor.t && cursor.ws && cursor.we) return;
     cursor.setCoord(
       {
-        t: new Date(hero.cursor.t),
-        ws: new Date(hero.cursor.ws),
-        we: new Date(hero.cursor.we),
+        t: replaceWithHeroCursor || !cursor.t ? new Date(hero.cursor.t) : undefined,
+        ws: replaceWithHeroCursor || !cursor.ws ? new Date(hero.cursor.ws) : undefined,
+        we: replaceWithHeroCursor || !cursor.we ? new Date(hero.cursor.we) : undefined,
       },
       { replace: true }
     );
@@ -306,6 +305,7 @@ export default function BriefPage() {
       <BriefDetailPanel
         selection={selection}
         settled={settled}
+        routeSearch={search}
         heroCursor={hero?.cursor}
         onClose={() => setSelection(null)}
       />
