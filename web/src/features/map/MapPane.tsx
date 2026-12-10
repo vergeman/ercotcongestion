@@ -46,7 +46,7 @@ export function MapPane({
         onConstraintSelect={ix.onConstraintSelect}
         focusReach={ix.focusReach}
         ringedSpId={isMobile ? null : ix.hoveredMemberSp}
-        congestionColor={config.congestionColor}
+        forecastError={config.view === "error"}
         tapOnly={isMobile}
       />
       <MapPaneBadge
@@ -71,6 +71,7 @@ export function MapPane({
         rows={config.rows}
         lmpStats={config.lmpStats}
         mcStats={config.mcStats}
+        forecastError={config.view === "error"}
         constraintOverlay={hasOverlay}
         overviewTypes={hasOverlay}
         constraintsToggle={constraintsToggle}

@@ -20,8 +20,21 @@ type ScaleControl = readonly [value: number, position: number];
 export const LMP_SCALE_CONTROLS: readonly ScaleControl[] = [
   [-50, 0], [-20, .14], [0, .3], [10, .4], [20, .46], [25, .5], [30, .54], [40, .6], [50, .65], [60, .69], [75, .74], [100, .8], [125, .84], [150, .87], [175, .895], [200, .915], [225, .93], [250, .945], [300, .965], [350, .978], [400, .987], [450, .994], [500, 1],
 ];
-export const CONGESTION_SCALE_CONTROLS: readonly ScaleControl[] = [
+export const FORECAST_ERROR_SCALE_CONTROLS: readonly ScaleControl[] = [
   [10, 0], [25, .2], [50, .42], [75, .58], [100, .7], [125, .78], [150, .84], [175, .88], [200, .91], [225, .93], [250, .945], [300, .965], [350, .978], [400, .987], [450, .994], [500, 1],
+];
+const CONGESTION_NEUTRAL_LIMIT = .25;
+const CONGESTION_SCALE_CONTROLS: readonly ScaleControl[] = [
+  [CONGESTION_NEUTRAL_LIMIT, 0], [1, .05], [3, .10], [5, .15], [10, .21],
+  [25, .31], [50, .41], [100, .52], [150, .60], [200, .67], [350, .80],
+  [500, .89], [650, .95], [1000, 1],
+];
+const CONGESTION_POSITIVE_EDGES = [
+  CONGESTION_NEUTRAL_LIMIT, 2, 3, 4, 5, 10, 25, 100, 200, 350, 650,
+];
+export const CONGESTION_BUCKET_EDGES: readonly number[] = [
+  ...CONGESTION_POSITIVE_EDGES.map((value) => -value).reverse(),
+  ...CONGESTION_POSITIVE_EDGES,
 ];
 function scalePosition(value: number, controls: readonly ScaleControl[]): number {
   if (value <= controls[0][0]) return controls[0][1];
@@ -122,8 +135,18 @@ export function computeCongestionStats(
 
 export function normalizeCongestion(value: number | null): number {
   if (value == null || !isFinite(value)) return 0;
-  const abs = Math.abs(value);
-  return abs <= 10 ? 0 : Math.sign(value) * scalePosition(abs, CONGESTION_SCALE_CONTROLS);
+  return Math.sign(value) * scalePosition(Math.abs(value), CONGESTION_SCALE_CONTROLS);
+}
+
+export function congestionBucketIndex(value: number): number {
+  if (Math.abs(value) <= CONGESTION_NEUTRAL_LIMIT) return CONGESTION_POSITIVE_EDGES.length;
+  const index = CONGESTION_BUCKET_EDGES.findIndex((edge) => value < edge);
+  return index === -1 ? CONGESTION_BUCKET_EDGES.length : index;
+}
+
+export function normalizeForecastError(value: number | null): number {
+  if (value == null || !isFinite(value)) return 0;
+  return Math.sign(value) * scalePosition(Math.abs(value), FORECAST_ERROR_SCALE_CONTROLS);
 }
 
 // Congestion: blue for export-side and red for import-side values.

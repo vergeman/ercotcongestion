@@ -7,7 +7,6 @@ import type {
 } from "../api/types";
 import { formatCT } from "../lib/time";
 import {
-  forecastErrorColor,
   forecastErrorGradientCss,
 } from "../lib/colors";
 import Header from "../components/layout/Header";
@@ -622,7 +621,6 @@ export default function MapWorkspace({ session, onNavigate, routeSearch, onSelec
     lmpStats: null,
     mcStats: errorStats,
     dataMode: "congestion",
-    congestionColor: forecastErrorColor,
     label: errorLabel,
     litCount: errorLit,
     litNoun: "compared",

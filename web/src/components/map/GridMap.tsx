@@ -18,14 +18,16 @@ import {
   isLocalExtreme,
   localExtremeThreshold,
   normalizeLmpFromStats,
-  congestionColor as congestionRampColor,
+  congestionColor,
   congestionAlarmColor,
+  forecastErrorColor,
   normalizeCongestion,
+  normalizeForecastError,
   shiftFactorColor,
   type LmpStats,
   type CongestionStats,
 } from "../../lib/colors";
-import { cssVar, onThemeChange, useTheme, type Theme } from "../../lib/theme";
+import { cssVar, onThemeChange, useTheme } from "../../lib/theme";
 
 // Animate node color changes between playback hours.
 const TWEEN_MS = 300;
@@ -165,8 +167,7 @@ interface Props {
   reach?: ConstraintReach | null;
   side?: "prediction" | "actual";
   onMapReady?: (map: maplibregl.Map) => void;
-  // Optional congestion palette for forecast error.
-  congestionColor?: (norm: number, theme: Theme) => string;
+  forecastError?: boolean;
   // Disable hover-only interactions on touch screens.
   tapOnly?: boolean;
 }
@@ -191,7 +192,7 @@ export default function GridMap({
   onConstraintPreview,
   onConstraintSelect,
   onMapReady,
-  congestionColor = congestionRampColor,
+  forecastError = false,
   tapOnly = false,
 }: Props) {
   const theme = useTheme();
@@ -605,6 +606,7 @@ export default function GridMap({
       GeoJSON.Point,
       { sp_id: string }
     >;
+    const isPriceCongestion = dataMode === "congestion" && !forecastError;
 
     // Highlight the full reach; use overview nodes only while it loads.
     const rch = focusReach ?? reach;
@@ -645,7 +647,10 @@ export default function GridMap({
 
     if (reachIdsRef.current.size) {
       for (const id of reachIdsRef.current) {
-        map.setFeatureState({ source: "sps", id }, { faded: false });
+        map.setFeatureState(
+          { source: "sps", id },
+          isPriceCongestion ? { faded: false, color: null } : { faded: false }
+        );
       }
       reachIdsRef.current = new Set();
     }
@@ -662,10 +667,8 @@ export default function GridMap({
       return;
     }
 
-    const base =
-      dataMode === "congestion"
-        ? (nv: number) => congestionColor(nv, theme)
-        : (nv: number) => lmpColor(nv, theme);
+    const palette = isPriceCongestion ? congestionColor : forecastError ? forecastErrorColor : lmpColor;
+    const base = (nv: number) => palette(nv, theme);
     const rampCache = new Map<number, string>();
     const ramp = (nv: number) => {
       const key = Math.round(nv * 512);
@@ -675,10 +678,16 @@ export default function GridMap({
     };
     const targets = new Map<string, number>();
     for (const row of rows) {
+      if (isPriceCongestion) {
+        if (row.congestion != null && Number.isFinite(row.congestion)) {
+          targets.set(row.sp_id, normalizeCongestion(row.congestion));
+        }
+        continue;
+      }
       const nv =
         dataMode === "congestion"
           ? mcStats
-            ? normalizeCongestion(row.congestion)
+            ? normalizeForecastError(row.congestion)
             : 0
           : lmpStats
           ? normalizeLmpFromStats(row.spp)
@@ -688,13 +697,22 @@ export default function GridMap({
 
     // Continue transitions from the current on-screen color.
     const norms = normValsRef.current;
+    if (isPriceCongestion) {
+      for (const id of norms.keys()) {
+        if (targets.has(id)) continue;
+        map.setFeatureState({ source: "sps", id }, { color: null });
+        norms.delete(id);
+        lastColorRef.current.delete(id);
+      }
+    }
     const start = new Map(norms);
     const paint = (frac: number) => {
       for (const [id, target] of targets) {
         const from = start.get(id) ?? target;
         const nv = from + (target - from) * frac;
         norms.set(id, nv);
-        const color = ramp(nv);
+        // Final colors use the same exact transform in both Compare panes.
+        const color = isPriceCongestion && frac === 1 ? base(target) : ramp(nv);
         if (lastColorRef.current.get(id) === color) continue; // unchanged → skip
         lastColorRef.current.set(id, color);
         map.setFeatureState({ source: "sps", id }, { color });
@@ -731,7 +749,7 @@ export default function GridMap({
     focusReach,
     isolatedConstraint,
     overview,
-    congestionColor,
+    forecastError,
     theme,
   ]);
 
