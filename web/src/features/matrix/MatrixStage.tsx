@@ -44,7 +44,6 @@ interface Props {
   basisType: AnalysisBasis;
   timestamp: Date | null;
   routeSearch: string;
-  onNavigateToMap: (search: string) => void;
 }
 
 export default function MatrixStage({
@@ -66,7 +65,6 @@ export default function MatrixStage({
   basisType,
   timestamp,
   routeSearch,
-  onNavigateToMap,
 }: Props) {
   const gridSelection: MatrixSelection =
     state.selection?.kind === "constraint"
@@ -200,7 +198,6 @@ export default function MatrixStage({
             constraintRow={selectedConstraint}
             nodeMeta={selectedNode}
             routeSearch={routeSearch}
-            onNavigateToMap={onNavigateToMap}
           />
         </div>
       )}

@@ -1,5 +1,5 @@
 import { useCallback, useMemo } from "react";
-import { useSearchParams } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 
 // The one time coordinate the whole app shares, lifted into the URL so every
 // page reads the same "when" and a shared link restores it. `t` is an absolute
@@ -67,7 +67,9 @@ export function snapToFrames(t: Date | null, frames: Date[]): number {
 }
 
 export function useTimeCursor(): TimeCursor {
-  const [params, setParams] = useSearchParams();
+  const { pathname, search } = useLocation();
+  const navigate = useNavigate();
+  const params = useMemo(() => new URLSearchParams(search), [search]);
 
   const t = useMemo(() => parseDate(params.get("t")), [params]);
   const ws = useMemo(() => parseDate(params.get("ws")), [params]);
@@ -76,20 +78,15 @@ export function useTimeCursor(): TimeCursor {
   const run = params.get("run");
   const wholeDay = params.get("span") === "day";
 
-  // Merge into the live params (functional update) so nothing page-owned is
-  // dropped when only the time changes.
+  // The browser URL can already contain a filter edit while Router renders it.
   const patch = useCallback(
     (mut: (p: URLSearchParams) => void, replace = false) => {
-      setParams(
-        (prev) => {
-          const next = new URLSearchParams(prev);
-          mut(next);
-          return next;
-        },
-        { replace }
-      );
+      if (window.location.pathname !== pathname) return;
+      const next = new URLSearchParams(window.location.search);
+      mut(next);
+      navigate({ pathname, search: next.toString() }, { replace });
     },
-    [setParams]
+    [navigate, pathname]
   );
 
   const setT = useCallback(

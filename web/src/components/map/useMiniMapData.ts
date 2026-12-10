@@ -32,9 +32,6 @@ export interface FootprintCommon {
   selectionKey: string;
   // Deep link to the full Map for this element (a control on the map itself).
   mapHref: string;
-  // Intercept a plain left-click to navigate in-app (Matrix carries the shared
-  // scrubber coordinate); modified/middle clicks fall through to the href.
-  onNavigate?: (search: string) => void;
   // The "Grid footprint" heading — Brief keeps it, Matrix Read hides it.
   showTitle?: boolean;
   // Cursor instant whose CT delivery day the reach is served for.

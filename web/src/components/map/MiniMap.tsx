@@ -149,29 +149,7 @@ export default function MiniMap(props: MiniMapProps) {
           </svg>
         )}
         {unavailable && <div className="mm-fp__unavailable">{unavailable}</div>}
-        <Link
-          className="mm-fp__map-btn"
-          to={fp.mapHref}
-          onClick={
-            fp.onNavigate
-              ? (event) => {
-                  if (
-                    event.defaultPrevented ||
-                    event.button !== 0 ||
-                    event.metaKey ||
-                    event.ctrlKey ||
-                    event.shiftKey ||
-                    event.altKey
-                  )
-                    return;
-                  event.preventDefault();
-                  fp.onNavigate!(
-                    new URL(fp.mapHref, window.location.origin).search
-                  );
-                }
-              : undefined
-          }
-        >
+        <Link className="mm-fp__map-btn" to={fp.mapHref}>
           Open in Map →
         </Link>
       </div>

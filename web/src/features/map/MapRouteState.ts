@@ -1,6 +1,6 @@
 import { useCallback, useMemo } from "react";
 import type { MapDataMode, MapView } from "../../api/types";
-import { type MapTarget, parseMapTarget, parseMapViewState } from "../../lib/mapLinks";
+import { type MapTarget, parseMapTarget, parseMapViewState, replaceMapTarget } from "../../lib/mapLinks";
 
 interface MapRouteStateOptions {
   active: boolean;
@@ -13,30 +13,27 @@ export function useMapRouteState({ active, search, onChange }: MapRouteStateOpti
   const { view, data: dataMode } = useMemo(() => parseMapViewState(search), [search]);
   const target = useMemo(() => parseMapTarget(search), [search]);
 
-  const write = useCallback((patch: Record<string, string | null>) => {
+  const write = useCallback((update: (params: URLSearchParams) => void) => {
     if (!active) return;
     const params = new URLSearchParams(search);
-    for (const [key, value] of Object.entries(patch)) {
-      if (value == null) params.delete(key);
-      else params.set(key, value);
-    }
-    const next = `?${params.toString()}`;
+    update(params);
+    const next = "?" + params.toString();
     if (next !== search) onChange(next);
   }, [active, search, onChange]);
 
   const setView = useCallback((nextView: MapView, nextData: MapDataMode) => {
-    write({ view: nextView, data: nextData });
+    write((params) => {
+      params.set("view", nextView);
+      params.set("data", nextView === "error" ? "congestion" : nextData);
+    });
   }, [write]);
 
   const setDataMode = useCallback((nextData: MapDataMode) => {
-    write({ view, data: view === "error" ? "congestion" : nextData });
-  }, [view, write]);
+    setView(view, nextData);
+  }, [setView, view]);
 
   const selectTarget = useCallback((next: MapTarget) => {
-    write({
-      constraint: next.kind === "constraint" ? next.value : null,
-      sp: next.kind === "sp" ? next.value : null,
-    });
+    write((params) => replaceMapTarget(params, next));
   }, [write]);
 
   return { view, setView, dataMode, setDataMode, target, selectTarget };

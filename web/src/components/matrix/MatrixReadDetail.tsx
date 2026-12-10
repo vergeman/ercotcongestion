@@ -39,7 +39,6 @@ interface Props {
     lon: number | null;
   } | null;
   routeSearch: string;
-  onNavigateToMap: (search: string) => void;
 }
 
 export default function MatrixReadDetail({
@@ -51,7 +50,6 @@ export default function MatrixReadDetail({
   constraintRow,
   nodeMeta,
   routeSearch,
-  onNavigateToMap,
 }: Props) {
   // The node table's sort lives here, above NodeRead, so it survives switching
   // between nodes (NodeRead and its table remount, but this frame stays).
@@ -82,7 +80,6 @@ export default function MatrixReadDetail({
           row={constraintRow}
           timestamp={timestamp}
           routeSearch={routeSearch}
-          onNavigateToMap={onNavigateToMap}
         />
       ) : (
         <NodeRead
@@ -95,7 +92,6 @@ export default function MatrixReadDetail({
           routeSearch={routeSearch}
           sort={nodeSort}
           onToggleSort={toggleNodeSort}
-          onNavigateToMap={onNavigateToMap}
         />
       )}
       <style>{`
