@@ -11,13 +11,6 @@ import { APP_STORAGE_PREFIX } from "../../lib/brand";
 export const PIN_STORAGE_KEY = `${APP_STORAGE_PREFIX}.matrix-pins.v1`;
 export const MAX_PINS = 20;
 
-let rememberedTab: MatrixTab = "constraints";
-let rememberedLens: MatrixLens = "read";
-let rememberedVal: MatrixValTab = "sf";
-let rememberedSelection: MatrixEntitySelection = null;
-let rememberedBasisA: string | null = null;
-let rememberedBasisB: string | null = null;
-
 export interface MatrixRouteState {
   tab: MatrixTab;
   lens: MatrixLens;
@@ -144,43 +137,39 @@ export function useMatrixRouteState(
   routeSearch: string,
   onRouteChange: (search: string) => void
 ) {
-  const [state, setState] = useState<MatrixRouteState>(() => {
-    const params = new URLSearchParams(routeSearch);
-    const route = matrixRouteStateFromSearch(routeSearch);
-    return {
-      ...route,
-      tab:
-        params.has("tab") || params.has("sp") || params.has("constraint")
-          ? route.tab
-          : rememberedTab,
-      lens: params.has("lens") ? route.lens : rememberedLens,
-      val: params.has("val") ? route.val : rememberedVal,
-      selection: route.selection ?? rememberedSelection,
-      basisA: params.has("sp_a") ? route.basisA : rememberedBasisA,
-      basisB: params.has("sp_b") ? route.basisB : rememberedBasisB,
-    };
-  });
-  const update = (patch: Partial<MatrixRouteState>) =>
-    setState((current) => {
-      const next = { ...current, ...patch };
-      rememberedTab = next.tab;
-      rememberedLens = next.lens;
-      rememberedVal = next.val;
-      rememberedSelection = next.selection;
-      rememberedBasisA = next.basisA;
-      rememberedBasisB = next.basisB;
-      onRouteChange(matrixSearchFromRouteState(next));
-      return next;
-    });
-  useEffect(() => {
-    const next = matrixRouteStateFromSearch(routeSearch);
-    rememberedTab = next.tab;
-    rememberedLens = next.lens;
-    rememberedVal = next.val;
-    rememberedSelection = next.selection;
-    rememberedBasisA = next.basisA;
-    rememberedBasisB = next.basisB;
+  const [state, setState] = useState(() => matrixRouteStateFromSearch(routeSearch));
+
+  const update = (patch: Partial<MatrixRouteState>) => {
+    const next = { ...state, ...patch };
     setState(next);
+
+    const search = new URLSearchParams(matrixSearchFromRouteState(next));
+    const current = new URLSearchParams(routeSearch);
+    // Keep imported pins shareable until the user edits that set locally.
+    for (const [key, pins] of [
+      ["pinned_constraint", patch.pinnedConstraints],
+      ["pinned_sp", patch.pinnedSettlementPoints],
+    ] as const) {
+      if (pins === undefined) {
+        for (const value of current.getAll(key)) search.append(key, value);
+      }
+    }
+    onRouteChange("?" + search.toString());
+  };
+
+  useEffect(() => {
+    const params = new URLSearchParams(routeSearch);
+    const next = matrixRouteStateFromSearch(routeSearch);
+    setState((current) => ({
+      ...next,
+      pinnedConstraints: params.has("pinned_constraint")
+        ? next.pinnedConstraints
+        : current.pinnedConstraints,
+      pinnedSettlementPoints: params.has("pinned_sp")
+        ? next.pinnedSettlementPoints
+        : current.pinnedSettlementPoints,
+    }));
   }, [routeSearch]);
-  return { state, update };
+
+  return { state, update, setState };
 }

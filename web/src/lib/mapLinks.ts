@@ -1,4 +1,5 @@
 import type { MapView, MapDataMode } from "../api/types";
+import { navigationParams } from "./navigation";
 
 export type MapTarget =
   | { kind: "constraint"; value: string }
@@ -14,31 +15,20 @@ export function parseMapTarget(search: string): MapTarget | null {
   return sp ? { kind: "sp", value: sp } : null;
 }
 
-// Parameters that describe a shared explorer session rather than a workspace
-// selection. Keeping these on the literal Map href matters for opening it in a
-// new tab (where ExplorerApp's in-app navigation merge cannot run).
-const SHARED_EXPLORER_PARAMS = [
-  "t",
-  "ws",
-  "we",
-  "span",
-  "run",
-  "view",
-  "data",
-  "autoPlay",
-] as const;
-
-export function mapTargetSearch(target: MapTarget, sourceSearch?: string): string {
-  const params = new URLSearchParams();
-  if (sourceSearch) {
-    const source = new URLSearchParams(sourceSearch);
-    for (const key of SHARED_EXPLORER_PARAMS) {
-      const value = source.get(key);
-      if (value) params.set(key, value);
-    }
-  }
+export function replaceMapTarget(params: URLSearchParams, target: MapTarget): void {
+  params.delete("constraint");
+  params.delete("sp");
   params.set(target.kind, target.value);
-  return `?${params.toString()}`;
+
+  const tab = target.kind === "constraint" ? "constraints" : "nodes";
+  if (params.get("tab") !== tab) params.delete("tab");
+  if (params.get("lens") === "basis") params.delete("lens");
+}
+
+export function mapTargetSearch(target: MapTarget, sourceSearch = ""): string {
+  const params = navigationParams(sourceSearch);
+  replaceMapTarget(params, target);
+  return "?" + params.toString();
 }
 
 export function mapLinkTo(target: MapTarget, sourceSearch?: string): string {
@@ -108,7 +98,7 @@ export interface MapLinkSpec extends MapViewState {
   autoPlay?: boolean;
 }
 
-const formatCoordinate = (value: Date) => `${value.toISOString().slice(0, 13)}Z`;
+export const formatCoordinate = (value: Date) => `${value.toISOString().slice(0, 13)}Z`;
 
 export function buildMapLink(spec: MapLinkSpec): string {
   const params = mapViewStateParams(spec);

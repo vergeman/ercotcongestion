@@ -32,6 +32,7 @@ import "../../../features/brief/brief.css";
 interface Props {
   selection: BriefSelection | null;
   settled: boolean;
+  routeSearch: string;
   heroCursor: { t: string; ws: string; we: string } | null | undefined;
   onClose: () => void;
 }
@@ -41,6 +42,7 @@ const TITLE_ID = "brief-detail-title";
 export default function BriefDetailPanel({
   selection,
   settled,
+  routeSearch,
   heroCursor,
   onClose,
 }: Props) {
@@ -84,7 +86,7 @@ export default function BriefDetailPanel({
     : rendered.kind === "constraint"
     ? "Top constraint"
     : "Top nodal congestion";
-  const mapHref = rendered ? briefElementMapHref(heroCursor, rendered) : "#";
+  const mapHref = rendered ? briefElementMapHref(routeSearch, heroCursor, rendered) : "#";
   // The Brief cursor as an instant: reach and footprint are served for its CT
   // delivery day (0144), so the panel's evidence describes the day the Brief is
   // showing rather than whatever day was built last.

@@ -1,70 +1,40 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useMemo } from "react";
 import type { MapDataMode, MapView } from "../../api/types";
-import {
-  type MapTarget,
-  parseMapTarget,
-  parseMapViewState,
-} from "../../lib/mapLinks";
+import { type MapTarget, parseMapTarget, parseMapViewState, replaceMapTarget } from "../../lib/mapLinks";
 
 interface MapRouteStateOptions {
+  active: boolean;
   search: string;
   onChange: (search: string) => void;
 }
 
-/**
- * Adapts the Map's URL contract to local presentation state.  Writes start from
- * the current search string so shared cursor coordinates and autoPlay survive
- * view, data, and selection changes.
- */
-export function useMapRouteState({ search, onChange }: MapRouteStateOptions) {
-  const initial = useMemo(() => parseMapViewState(search), [search]);
-  const [view, setView] = useState<MapView>(initial.view);
-  const [dataMode, setDataMode] = useState<MapDataMode>(initial.data);
+export function useMapRouteState({ active, search, onChange }: MapRouteStateOptions) {
+  // Read the incoming route during render, including when the kept-alive Map reopens.
+  const { view, data: dataMode } = useMemo(() => parseMapViewState(search), [search]);
   const target = useMemo(() => parseMapTarget(search), [search]);
-  const lastWrittenSearch = useRef<string | null>(null);
-  const observedSearch = useRef(search);
 
-  const write = useCallback((patch: Record<string, string | null>) => {
+  const write = useCallback((update: (params: URLSearchParams) => void) => {
+    if (!active) return;
     const params = new URLSearchParams(search);
-    for (const [key, value] of Object.entries(patch)) {
-      if (value == null) params.delete(key);
-      else params.set(key, value);
-    }
-    const next = `?${params.toString()}`;
-    if (next !== search) {
-      lastWrittenSearch.current = next;
-      onChange(next);
-    }
-  }, [search, onChange]);
+    update(params);
+    const next = "?" + params.toString();
+    if (next !== search) onChange(next);
+  }, [active, search, onChange]);
 
-  const selectTarget = useCallback((next: MapTarget) => {
-    write({
-      constraint: next.kind === "constraint" ? next.value : null,
-      sp: next.kind === "sp" ? next.value : null,
+  const setView = useCallback((nextView: MapView, nextData: MapDataMode) => {
+    write((params) => {
+      params.set("view", nextView);
+      params.set("data", nextView === "error" ? "congestion" : nextData);
     });
   }, [write]);
 
-  // The Map stays mounted across workspace navigation. Apply a genuinely
-  // incoming deep link without treating the URL echo from our own write as a
-  // competing source of truth.
-  useEffect(() => {
-    if (observedSearch.current === search) return;
-    observedSearch.current = search;
-    if (lastWrittenSearch.current === search) {
-      lastWrittenSearch.current = null;
-      return;
-    }
-    const incoming = parseMapViewState(search);
-    setView(incoming.view);
-    setDataMode(incoming.data);
-  }, [search]);
+  const setDataMode = useCallback((nextData: MapDataMode) => {
+    setView(view, nextData);
+  }, [setView, view]);
 
-  useEffect(() => {
-    const parsed = parseMapViewState(search);
-    if (parsed.view !== view || parsed.data !== dataMode) {
-      write({ view, data: dataMode });
-    }
-  }, [view, dataMode, search, write]);
+  const selectTarget = useCallback((next: MapTarget) => {
+    write((params) => replaceMapTarget(params, next));
+  }, [write]);
 
   return { view, setView, dataMode, setDataMode, target, selectTarget };
 }

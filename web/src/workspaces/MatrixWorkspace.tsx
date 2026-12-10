@@ -26,16 +26,14 @@ interface Props {
   timestamp: Date | null;
   routeSearch: string;
   onSelectionRouteChange: (search: string) => void;
-  onNavigateToMap: (search: string) => void;
 }
 
 export default function MatrixWorkspace({
   timestamp,
   routeSearch,
   onSelectionRouteChange,
-  onNavigateToMap,
 }: Props) {
-  const { state, update } = useMatrixRouteState(
+  const { state, update, setState } = useMatrixRouteState(
     routeSearch,
     onSelectionRouteChange
   );
@@ -47,14 +45,15 @@ export default function MatrixWorkspace({
     seeded,
     (nextFrame) => {
       setSeeded(true);
-      update({
+      setState((current) => ({
+        ...current,
         pinnedConstraints: boundedPins(
           nextFrame.rows.map((row) => row.constraint_key)
         ),
         pinnedSettlementPoints: boundedPins(
           nextFrame.columns.map((column) => column.settlement_point)
         ),
-      });
+      }));
     }
   );
   const { constraints, settlementPoints } = useMatrixVocabulary(frame);
@@ -284,7 +283,6 @@ export default function MatrixWorkspace({
             basisType={basisType}
             timestamp={timestamp}
             routeSearch={routeSearch}
-            onNavigateToMap={onNavigateToMap}
           />
         </div>
       )}

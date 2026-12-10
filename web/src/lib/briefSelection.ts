@@ -12,7 +12,15 @@ import type {
   TopConstraintRow,
   TopNodeRow,
 } from "../api/types";
-import { buildMapLink, mapLinkTo, type MapTarget } from "./mapLinks";
+import {
+  DEFAULT_MAP_DATA_MODE,
+  DEFAULT_MAP_VIEW,
+  formatCoordinate,
+  MAP_PATH,
+  replaceMapTarget,
+  type MapTarget,
+} from "./mapLinks";
+import { navigationParams } from "./navigation";
 
 // The row the detail panel opened over. `kind` discriminates the row schema (and
 // so the evidence the panel renders); a standout and a ranked row of the *same*
@@ -60,24 +68,19 @@ export function selectionKey(sel: BriefSelection): string {
   return selectionMapTarget(sel).value;
 }
 
-// The Map handoff link a selected row hands to the full Map — moved here from
-// the Brief's per-row links (plan/0135 + 0131 task note): select the row's own
-// element, land on the default Forecast × Congestion view, never carry autoPlay
-// (that is the hero's action alone). Falls back to the bare selection link (no
-// coordinate) if the hero's cursor has not loaded yet — still a valid, working
-// link, just without the day's window.
 export function briefElementMapHref(
+  search: string,
   heroCursor: { t: string; ws: string; we: string } | null | undefined,
   sel: BriefSelection
 ): string {
-  const target = selectionMapTarget(sel);
-  if (!heroCursor) return mapLinkTo(target);
-  return buildMapLink({
-    t: new Date(heroCursor.t),
-    ws: new Date(heroCursor.ws),
-    we: new Date(heroCursor.we),
-    view: "forecast",
-    data: "congestion",
-    target,
-  });
+  const params = navigationParams(search);
+  if (heroCursor) {
+    for (const key of ["t", "ws", "we"] as const) {
+      if (!params.has(key)) params.set(key, formatCoordinate(new Date(heroCursor[key])));
+    }
+  }
+  params.set("view", DEFAULT_MAP_VIEW);
+  params.set("data", DEFAULT_MAP_DATA_MODE);
+  replaceMapTarget(params, selectionMapTarget(sel));
+  return MAP_PATH + "?" + params.toString();
 }

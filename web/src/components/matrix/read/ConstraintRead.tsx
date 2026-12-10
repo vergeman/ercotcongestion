@@ -38,13 +38,11 @@ export function ConstraintRead({
   row,
   timestamp,
   routeSearch,
-  onNavigateToMap,
 }: {
   selectionKey: string;
   row: AnalysisConstraintRow | null;
   timestamp: Date | null;
   routeSearch: string;
-  onNavigateToMap: (search: string) => void;
 }) {
   // The scrubbed interval selects the CT delivery day whose artifact backs the
   // reach (0144) — the same day the rest of the Read pane describes.
@@ -176,7 +174,6 @@ export function ConstraintRead({
           mode="constraint"
           selectionKey={selectionKey}
           mapHref={mapHref}
-          onNavigate={onNavigateToMap}
           showTitle={false}
           t={cursorTs}
           reach={mapReach}

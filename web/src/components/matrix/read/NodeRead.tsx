@@ -25,7 +25,6 @@ export function NodeRead({
   routeSearch,
   sort,
   onToggleSort,
-  onNavigateToMap,
 }: {
   point: string;
   meta: {
@@ -41,7 +40,6 @@ export function NodeRead({
   routeSearch: string;
   sort: NodeSort;
   onToggleSort: (key: NodeSortKey) => void;
-  onNavigateToMap: (search: string) => void;
 }) {
   const basis: AnalysisBasis = val === "dmu" ? "realized" : "predicted";
   const [node, setNode] = useState<AnalysisNodeResponse | null>(null);
@@ -231,7 +229,6 @@ export function NodeRead({
           mode="node"
           selectionKey={point}
           mapHref={mapHref}
-          onNavigate={onNavigateToMap}
           showTitle={false}
           nodeLocation={nodeLocation}
         />

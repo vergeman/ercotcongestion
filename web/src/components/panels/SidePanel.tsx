@@ -1,4 +1,6 @@
 import { useState, Fragment, type ReactNode } from "react";
+import { useLocation } from "react-router-dom";
+import { navigationHref } from "../../lib/navigation";
 import type {
   MapScorecard,
   RankedConstraints,
@@ -218,6 +220,7 @@ export default function SidePanel({
   variant = "sidebar",
   loadWindow,
 }: Props) {
+  const { search } = useLocation();
   const [tab, setTab] = useState<"stats" | "constraints" | "window">("stats");
   // Load-by-region / Generation panels (plan/0141): each System row discloses
   // its own regions independently — collapsed by default, one flag per group.
@@ -489,7 +492,7 @@ export default function SidePanel({
 
               <a
                 className="sc-link"
-                href="/scoreboard"
+                href={navigationHref("/scoreboard", search)}
                 target="_blank"
                 rel="noopener noreferrer"
               >
