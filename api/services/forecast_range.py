@@ -72,6 +72,7 @@ def forecast_range(
                     SELECT MAX(delivery_date)
                     FROM forecast_nodal WHERE run_id = %s{hz_clause}
                 )
+                GROUP BY delivery_date
                 """,
                 (run_id, *hz_args, run_id, *hz_args),
             )
