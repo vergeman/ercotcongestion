@@ -7,7 +7,7 @@ import {
 import type { ConstraintReach } from "../../api/types";
 import {
   lmpColor,
-  normalizeLmpFromStats,
+  normalizeMiniMapLmp,
   shiftFactorColor,
 } from "../../lib/colors";
 import { useTheme } from "../../lib/theme";
@@ -247,7 +247,7 @@ export function useMiniMapData(props: MiniMapProps): MiniMapData {
             id: p.sp_id,
             lng: p.lng,
             lat: p.lat,
-            color: lmpColor(normalizeLmpFromStats(v), theme),
+            color: lmpColor(normalizeMiniMapLmp(v), theme),
             focus: false,
           },
         ];

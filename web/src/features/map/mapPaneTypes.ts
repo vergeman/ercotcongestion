@@ -7,7 +7,6 @@ import type {
   ExposuresResponse,
 } from "../../api/types";
 import type { LmpStats, CongestionStats } from "../../lib/colors";
-import type { Theme } from "../../lib/theme";
 import type { HoveredSp } from "../../components/map/detail";
 
 export type PaneSide = "prediction" | "actual";
@@ -62,7 +61,6 @@ export interface MapPaneConfig {
   lmpStats: LmpStats | null;
   mcStats: CongestionStats | null;
   dataMode: MapDataMode;
-  congestionColor?: (norm: number, theme: Theme) => string;
   label: string;
   litCount: number;
   litNoun: string;

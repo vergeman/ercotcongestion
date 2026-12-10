@@ -11,6 +11,7 @@ import {
 import {
   computeCongestionStats,
   computeLmpStats,
+  localCongestionExtremeThresholds,
   localExtremeThreshold,
 } from "../lib/colors";
 import type { CuratedEvent } from "../lib/events";
@@ -169,7 +170,10 @@ export function useExplorerSession(opts?: {
       if (congestion) {
         const values = congestion.sps.map((sp) => sp.congestion);
         actualCongestion.push(...values);
-        hasCongestionExtreme ||= localExtremeThreshold(values, true) != null;
+        if (!hasCongestionExtreme) {
+          const thresholds = localCongestionExtremeThresholds(values);
+          hasCongestionExtreme = thresholds.negative != null || thresholds.positive != null;
+        }
       }
       const spp = getErcotSppCached(timestamp);
       if (spp) {
@@ -185,7 +189,10 @@ export function useExplorerSession(opts?: {
             ? sp.forecast_congestion + forecast.system_lambda
             : null
         );
-        hasForecastCongestionExtreme ||= localExtremeThreshold(congestionValues, true) != null;
+        if (!hasForecastCongestionExtreme) {
+          const thresholds = localCongestionExtremeThresholds(congestionValues);
+          hasForecastCongestionExtreme = thresholds.negative != null || thresholds.positive != null;
+        }
         hasForecastLmpExtreme ||= localExtremeThreshold(lmpValues) != null;
         for (const sp of forecast.sps) {
           forecastCongestion.push(sp.forecast_congestion);

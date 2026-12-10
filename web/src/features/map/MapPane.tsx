@@ -1,4 +1,6 @@
+import { useMemo } from "react";
 import type { MapOverview } from "../../api/types";
+import { localCongestionExtremeThresholds } from "../../lib/colors";
 import GridMap from "../../components/map/GridMap";
 import Legend from "../../components/map/Legend";
 import DetailCard from "../../components/map/DetailCard";
@@ -23,6 +25,13 @@ export function MapPane({
   constraintsToggle, cursorTs, badge, isMobile,
 }: MapPaneProps) {
   const hasOverlay = showConstraints && !!overview?.constraints.length;
+  const { dataMode, rows, view } = config;
+  const congestionExtremes = useMemo(
+    () => dataMode === "congestion" && view !== "error"
+      ? localCongestionExtremeThresholds(rows.map((row) => row.congestion))
+      : null,
+    [dataMode, rows, view]
+  );
   return (
     <>
       <GridMap
@@ -46,7 +55,8 @@ export function MapPane({
         onConstraintSelect={ix.onConstraintSelect}
         focusReach={ix.focusReach}
         ringedSpId={isMobile ? null : ix.hoveredMemberSp}
-        congestionColor={config.congestionColor}
+        forecastError={config.view === "error"}
+        congestionExtremes={congestionExtremes}
         tapOnly={isMobile}
       />
       <MapPaneBadge
@@ -71,6 +81,8 @@ export function MapPane({
         rows={config.rows}
         lmpStats={config.lmpStats}
         mcStats={config.mcStats}
+        forecastError={config.view === "error"}
+        congestionExtremes={congestionExtremes}
         constraintOverlay={hasOverlay}
         overviewTypes={hasOverlay}
         constraintsToggle={constraintsToggle}

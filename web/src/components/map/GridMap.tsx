@@ -14,18 +14,22 @@ import {
   type OvMember,
 } from "./overviewSources";
 import {
-  lmpColor,
+  lmpMapColor,
   isLocalExtreme,
   localExtremeThreshold,
-  normalizeLmpFromStats,
-  congestionColor as congestionRampColor,
+  normalizeLmp,
+  congestionMapColor,
+  congestionMapHaloColor,
   congestionAlarmColor,
+  forecastErrorColor,
   normalizeCongestion,
+  normalizeForecastError,
   shiftFactorColor,
   type LmpStats,
   type CongestionStats,
+  type CongestionExtremeThresholds,
 } from "../../lib/colors";
-import { cssVar, onThemeChange, useTheme, type Theme } from "../../lib/theme";
+import { cssVar, onThemeChange, useTheme } from "../../lib/theme";
 
 // Animate node color changes between playback hours.
 const TWEEN_MS = 300;
@@ -41,8 +45,14 @@ function chromeColors() {
     outline: cssVar("--map-outline"),
     outlineFill: cssVar("--map-outline-fill"),
     nodeNull: cssVar("--map-node-null"),
+    nodeNullStroke: cssVar("--map-node-null-stroke"),
     nodeHover: cssVar("--map-node-hover"),
+    nearZeroStroke: cssVar("--map-node-near-zero-stroke"),
+    coolPriceStroke: cssVar("--map-node-cool-price-stroke"),
+    darkPriceStroke: cssVar("--map-node-dark-price-stroke"),
     aggregateLabel: cssVar("--map-aggregate-label"),
+    aggregateStroke: cssVar("--map-aggregate-stroke"),
+    aggregateCasing: cssVar("--map-aggregate-casing"),
     accent: cssVar("--accent"),
   };
 }
@@ -56,13 +66,22 @@ function spRadius(): maplibregl.ExpressionSpecification {
   ] as maplibregl.ExpressionSpecification;
 }
 
+const hasNodeColor: maplibregl.ExpressionSpecification = ["!=", ["feature-state", "color"], null];
+const hasPrice: maplibregl.ExpressionSpecification = [
+  "all",
+  ["boolean", ["feature-state", "priced"], false],
+  hasNodeColor,
+];
+
 function spStrokeWidth(): maplibregl.ExpressionSpecification {
   return [
     "case",
     ["boolean", ["feature-state", "selected"], false], 5,
     ["boolean", ["feature-state", "ringed"], false], 4,
     ["boolean", ["feature-state", "hovered"], false], 4,
-    ["match", ["get", "sp_type"], "hub", 1.75, 0],
+    ["!", hasNodeColor], 1,
+    ["==", ["get", "sp_type"], "hub"], 1.5,
+    0.75,
   ] as maplibregl.ExpressionSpecification;
 }
 
@@ -106,9 +125,39 @@ function spStrokeColor(chrome: ReturnType<typeof chromeColors>): maplibregl.Expr
     ["boolean", ["feature-state", "selected"], false], chrome.nodeHover,
     ["boolean", ["feature-state", "ringed"], false], chrome.nodeHover,
     ["boolean", ["feature-state", "hovered"], false], chrome.accent,
-    ["match", ["get", "sp_type"], "hub", chrome.nodeHover, chrome.accent],
+    ["!", hasNodeColor], chrome.nodeNullStroke,
+    ["==", ["get", "sp_type"], "hub"], chrome.aggregateStroke,
+    ["all", hasPrice, ["==", ["feature-state", "priceOutline"], "cool"]], chrome.coolPriceStroke,
+    ...(chrome.darkPriceStroke
+      ? [hasPrice, chrome.darkPriceStroke]
+      : [["all", hasPrice, ["==", ["feature-state", "priceOutline"], "nearZero"]], chrome.nearZeroStroke]),
+    [
+      "interpolate", ["linear"], ["case", hasPrice, .86, .78],
+      0, "#000000",
+      1, ["to-color", ["feature-state", "color"], chrome.accent],
+    ],
   ] as maplibregl.ExpressionSpecification;
 }
+
+function loadZoneHaloColor(chrome: ReturnType<typeof chromeColors>): maplibregl.ExpressionSpecification {
+  return [
+    "case",
+    ["boolean", ["feature-state", "hovered"], false], chrome.accent,
+    ["boolean", ["feature-state", "selected"], false], chrome.nodeHover,
+    ["boolean", ["feature-state", "ringed"], false], chrome.nodeHover,
+    hasNodeColor, chrome.aggregateStroke,
+    chrome.nodeNullStroke,
+  ];
+}
+
+const loadZoneHaloWidth: maplibregl.ExpressionSpecification = [
+  "case",
+  ["boolean", ["feature-state", "selected"], false], 3,
+  ["boolean", ["feature-state", "ringed"], false], 2.5,
+  ["boolean", ["feature-state", "hovered"], false], 2.5,
+  ["!", hasNodeColor], 1,
+  1.5,
+];
 
 // City labels provide map orientation without a basemap.
 const CITY_LABELS: GeoJSON.FeatureCollection<GeoJSON.Point> = {
@@ -165,8 +214,8 @@ interface Props {
   reach?: ConstraintReach | null;
   side?: "prediction" | "actual";
   onMapReady?: (map: maplibregl.Map) => void;
-  // Optional congestion palette for forecast error.
-  congestionColor?: (norm: number, theme: Theme) => string;
+  forecastError?: boolean;
+  congestionExtremes: CongestionExtremeThresholds | null;
   // Disable hover-only interactions on touch screens.
   tapOnly?: boolean;
 }
@@ -191,7 +240,8 @@ export default function GridMap({
   onConstraintPreview,
   onConstraintSelect,
   onMapReady,
-  congestionColor = congestionRampColor,
+  forecastError = false,
+  congestionExtremes,
   tapOnly = false,
 }: Props) {
   const theme = useTheme();
@@ -310,7 +360,7 @@ export default function GridMap({
   useEffect(() => {
     return onThemeChange(() => {
       const map = mapRef.current;
-      if (!map || !map.isStyleLoaded()) return;
+      if (!map) return;
       const c = chromeColors();
 
       const set = (layer: string, prop: string, value: unknown) => {
@@ -322,6 +372,7 @@ export default function GridMap({
       set("city-labels", "text-color", c.label);
       set("city-labels", "text-halo-color", c.halo);
       set("sps", "circle-stroke-color", spStrokeColor(c));
+      set("hub-casing", "circle-stroke-color", c.aggregateCasing);
       set("sps", "circle-color", [
         "case",
         ["!=", ["feature-state", "color"], null],
@@ -334,11 +385,8 @@ export default function GridMap({
         ["feature-state", "color"],
         c.nodeNull,
       ]);
-      set("load-zone-diamonds", "text-halo-color", [
-        "case",
-        ["boolean", ["feature-state", "hovered"], false], c.accent,
-        c.nodeHover,
-      ]);
+      set("load-zone-diamonds", "text-halo-color", loadZoneHaloColor(c));
+      set("load-zone-casing", "text-halo-color", c.aggregateCasing);
       set("aggregate-labels", "text-color", c.aggregateLabel);
     });
   }, []);
@@ -398,6 +446,112 @@ export default function GridMap({
       if (!map.getSource("cities")) {
         map.addSource("cities", { type: "geojson", data: CITY_LABELS });
       }
+      if (!map.getLayer("sps")) {
+        map.addLayer({
+          id: "sps",
+          type: "circle",
+          source: "sps",
+          filter: ["all",
+            ["!=", ["get", "sp_type"], "load_zone"],
+          ],
+          layout: { "circle-sort-key": ["number", ["get", "priceMagnitude"], -1] },
+          paint: {
+            "circle-color": [
+              "case",
+              ["!=", ["feature-state", "color"], null],
+              ["feature-state", "color"],
+              chrome.nodeNull,
+            ],
+            "circle-opacity": [
+              "case",
+              ["boolean", ["feature-state", "faded"], false],
+              0.08,
+              ["!", hasNodeColor],
+              1,
+              hasPrice,
+              1,
+              0.9,
+            ],
+            "circle-radius": spRadius(),
+            "circle-stroke-width": spStrokeWidth(),
+            "circle-stroke-color": spStrokeColor(chrome),
+            "circle-stroke-opacity": [
+              "case",
+              ["boolean", ["feature-state", "faded"], false],
+              0,
+              1,
+            ],
+          },
+        });
+      }
+
+      if (!map.getLayer("hub-casing")) {
+        map.addLayer({
+          id: "hub-casing",
+          type: "circle",
+          source: "sps",
+          filter: ["==", ["get", "sp_type"], "hub"],
+          paint: {
+            "circle-radius": spRadius(),
+            "circle-color": "transparent",
+            "circle-stroke-color": chrome.aggregateCasing,
+            "circle-stroke-width": ["+", spStrokeWidth(), 1],
+            "circle-stroke-opacity": ["case", ["boolean", ["feature-state", "faded"], false], 0, 1],
+          },
+        }, "sps");
+      }
+
+      if (!map.getLayer("load-zone-diamonds")) {
+        const loadZoneLayout: maplibregl.SymbolLayerSpecification["layout"] = {
+          "text-field": "◆",
+          "text-font": ["Noto Sans Regular"],
+          "text-size": ["interpolate", ["linear"], ["zoom"], 4, 18, 8, 28, 12, 38],
+          "text-offset": ["get", "aggregate_marker_offset"],
+          "text-allow-overlap": true,
+          "text-ignore-placement": true,
+        };
+        map.addLayer({
+          id: "load-zone-casing",
+          type: "symbol",
+          source: "sps",
+          filter: ["==", ["get", "sp_type"], "load_zone"],
+          layout: loadZoneLayout,
+          paint: {
+            "text-color": "transparent",
+            "text-halo-color": chrome.aggregateCasing,
+            "text-halo-width": ["+", loadZoneHaloWidth, 1],
+            "text-opacity": ["case", ["boolean", ["feature-state", "faded"], false], 0, 1],
+          },
+        });
+        map.addLayer({
+          id: "load-zone-diamonds",
+          type: "symbol",
+          source: "sps",
+          filter: ["==", ["get", "sp_type"], "load_zone"],
+          layout: loadZoneLayout,
+          paint: {
+            "text-color": [
+              "case",
+              ["!=", ["feature-state", "color"], null],
+              ["feature-state", "color"],
+              chrome.nodeNull,
+            ],
+            "text-opacity": [
+              "case",
+              ["boolean", ["feature-state", "faded"], false],
+              0,
+              ["!", hasNodeColor],
+              1,
+              hasPrice,
+              1,
+              0.9,
+            ],
+            "text-halo-width": loadZoneHaloWidth,
+            "text-halo-color": loadZoneHaloColor(chrome),
+          },
+        });
+      }
+
       if (!map.getLayer("city-labels")) {
         map.addLayer({
           id: "city-labels",
@@ -415,85 +569,7 @@ export default function GridMap({
           paint: {
             "text-color": chrome.label,
             "text-halo-color": chrome.halo,
-            "text-halo-width": 1.2,
-            "text-opacity": 0.75,
-          },
-        });
-      }
-
-      if (!map.getLayer("sps")) {
-        map.addLayer({
-          id: "sps",
-          type: "circle",
-          source: "sps",
-          filter: ["all",
-            ["!=", ["get", "sp_type"], "load_zone"],
-          ],
-          paint: {
-            "circle-color": [
-              "case",
-              ["!=", ["feature-state", "color"], null],
-              ["feature-state", "color"],
-              chrome.nodeNull,
-            ],
-            "circle-opacity": [
-              "case",
-              ["boolean", ["feature-state", "faded"], false],
-              0.08,
-              0.9,
-            ],
-            "circle-radius": spRadius(),
-            "circle-stroke-width": spStrokeWidth(),
-            "circle-stroke-color": spStrokeColor(chrome),
-            "circle-stroke-opacity": [
-              "case",
-              ["boolean", ["feature-state", "faded"], false],
-              0,
-              1,
-            ],
-          },
-        });
-      }
-
-      if (!map.getLayer("load-zone-diamonds")) {
-        map.addLayer({
-          id: "load-zone-diamonds",
-          type: "symbol",
-          source: "sps",
-          filter: ["==", ["get", "sp_type"], "load_zone"],
-          layout: {
-            "text-field": "◆",
-            "text-font": ["Noto Sans Regular"],
-            "text-size": ["interpolate", ["linear"], ["zoom"], 4, 18, 8, 28, 12, 38],
-            "text-offset": ["get", "aggregate_marker_offset"],
-            "text-allow-overlap": true,
-            "text-ignore-placement": true,
-          },
-          paint: {
-            "text-color": [
-              "case",
-              ["!=", ["feature-state", "color"], null],
-              ["feature-state", "color"],
-              chrome.nodeNull,
-            ],
-            "text-opacity": [
-              "case",
-              ["boolean", ["feature-state", "faded"], false],
-              0,
-              0.9,
-            ],
-            "text-halo-width": [
-              "case",
-              ["boolean", ["feature-state", "selected"], false], 3,
-              ["boolean", ["feature-state", "ringed"], false], 2.5,
-              ["boolean", ["feature-state", "hovered"], false], 2.5,
-              1.5,
-            ],
-            "text-halo-color": [
-              "case",
-              ["boolean", ["feature-state", "hovered"], false], chrome.accent,
-              chrome.nodeHover,
-            ],
+            "text-halo-width": 1.75,
           },
         });
       }
@@ -594,10 +670,41 @@ export default function GridMap({
     }
   }, [points]);
 
+  // Sort by the target hour's absolute price. Layout expressions use source
+  // properties, while feature state animates the fills independently.
+  const priceMagnitudesRef = useRef(new Map<string, number>());
+  useEffect(() => {
+    const source = mapRef.current?.getSource<maplibregl.GeoJSONSource>("sps");
+    if (!sourcesReady || !source) return;
+
+    const next = new Map<string, number>();
+    if (!forecastError) {
+      for (const row of rows) {
+        const price = dataMode === "congestion" ? row.congestion : row.spp;
+        if (price != null && Number.isFinite(price)) {
+          next.set(row.sp_id, Math.abs(price));
+        }
+      }
+    }
+
+    const previous = priceMagnitudesRef.current;
+    const update: NonNullable<maplibregl.GeoJSONSourceDiff["update"]> = [];
+    for (const [id, value] of next) {
+      if (previous.get(id) !== value) {
+        update.push({ id, addOrUpdateProperties: [{ key: "priceMagnitude", value }] });
+      }
+    }
+    for (const id of previous.keys()) {
+      if (!next.has(id)) update.push({ id, removeProperties: ["priceMagnitude"] });
+    }
+    if (update.length) source.updateData({ update });
+    priceMagnitudesRef.current = next;
+  }, [dataMode, forecastError, rows, sourcesReady]);
+
   // Update node colors when data or the active palette changes.
   const reachIdsRef = useRef<Set<string>>(new Set());
   const normValsRef = useRef<Map<string, number>>(new Map());
-  const lastColorRef = useRef<Map<string, string>>(new Map());
+  const lastPaintRef = useRef<Map<string, string>>(new Map());
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !map.getSource("sps") || !points) return;
@@ -605,6 +712,9 @@ export default function GridMap({
       GeoJSON.Point,
       { sp_id: string }
     >;
+    const isCongestion = dataMode === "congestion";
+    const isPriceCongestion = isCongestion && !forecastError;
+    const priced = !forecastError;
 
     // Highlight the full reach; use overview nodes only while it loads.
     const rch = focusReach ?? reach;
@@ -633,19 +743,22 @@ export default function GridMap({
         } else {
           map.setFeatureState(
             { source: "sps", id },
-            { color: shiftFactorColor(sf), faded: false }
+            { color: shiftFactorColor(sf), faded: false, priced: false }
           );
         }
         touched.add(id);
       }
       reachIdsRef.current = touched;
-      lastColorRef.current.clear(); // reach overwrote fills; force a full repaint next
+      lastPaintRef.current.clear(); // reach overwrote fills; force a full repaint next
       return;
     }
 
     if (reachIdsRef.current.size) {
       for (const id of reachIdsRef.current) {
-        map.setFeatureState({ source: "sps", id }, { faded: false });
+        map.setFeatureState(
+          { source: "sps", id },
+          forecastError ? { faded: false } : { faded: false, color: null }
+        );
       }
       reachIdsRef.current = new Set();
     }
@@ -658,46 +771,63 @@ export default function GridMap({
         );
       }
       normValsRef.current.clear();
-      lastColorRef.current.clear();
+      lastPaintRef.current.clear();
       return;
     }
 
-    const base =
-      dataMode === "congestion"
-        ? (nv: number) => congestionColor(nv, theme)
-        : (nv: number) => lmpColor(nv, theme);
+    const palette = isPriceCongestion ? congestionMapColor : forecastError ? forecastErrorColor : lmpMapColor;
+    const normalizePrice = isCongestion ? normalizeCongestion : normalizeLmp;
+    const nearZeroMin = normalizePrice(-10);
+    const nearZeroMax = normalizePrice(10);
+    const zero = normalizePrice(0);
+    const base = (nv: number) => palette(nv, theme);
     const rampCache = new Map<number, string>();
-    const ramp = (nv: number) => {
-      const key = Math.round(nv * 512);
+    const ramp = (nv: number, belowZero: boolean) => {
+      // Keep the two sides of zero in separate cache entries.
+      const key = Math.round(nv * 512) * 2 + Number(belowZero);
       let c = rampCache.get(key);
       if (c === undefined) { c = base(nv); rampCache.set(key, c); }
       return c;
     };
     const targets = new Map<string, number>();
     for (const row of rows) {
-      const nv =
-        dataMode === "congestion"
-          ? mcStats
-            ? normalizeCongestion(row.congestion)
-            : 0
-          : lmpStats
-          ? normalizeLmpFromStats(row.spp)
-          : 0.5;
-      targets.set(row.sp_id, nv);
+      if (forecastError) {
+        targets.set(row.sp_id, mcStats ? normalizeForecastError(row.congestion) : 0);
+        continue;
+      }
+      const price = isCongestion ? row.congestion : row.spp;
+      if (price != null && Number.isFinite(price)) {
+        targets.set(row.sp_id, normalizePrice(price));
+      }
     }
 
     // Continue transitions from the current on-screen color.
     const norms = normValsRef.current;
+    if (!forecastError) {
+      for (const id of norms.keys()) {
+        if (targets.has(id)) continue;
+        map.setFeatureState({ source: "sps", id }, { color: null });
+        norms.delete(id);
+        lastPaintRef.current.delete(id);
+      }
+    }
     const start = new Map(norms);
     const paint = (frac: number) => {
       for (const [id, target] of targets) {
         const from = start.get(id) ?? target;
-        const nv = from + (target - from) * frac;
+        const nv = frac === 1 || from === target ? target : from + (target - from) * frac;
+        const belowZero = priced && (nv < zero || Object.is(nv, -0));
         norms.set(id, nv);
-        const color = ramp(nv);
-        if (lastColorRef.current.get(id) === color) continue; // unchanged → skip
-        lastColorRef.current.set(id, color);
-        map.setFeatureState({ source: "sps", id }, { color });
+        // Final colors use the same exact transform in both Compare panes.
+        const color = !forecastError && frac === 1 ? base(target) : ramp(nv, belowZero);
+        let priceOutline = null;
+        if (priced && nv >= nearZeroMin && nv <= nearZeroMax) {
+          priceOutline = belowZero ? "cool" : "nearZero";
+        }
+        const paintKey = priced ? `${color}:${priceOutline}` : color;
+        if (lastPaintRef.current.get(id) === paintKey) continue;
+        lastPaintRef.current.set(id, paintKey);
+        map.setFeatureState({ source: "sps", id }, { color, priced, priceOutline });
       }
     };
 
@@ -723,7 +853,6 @@ export default function GridMap({
   }, [
     rows,
     dataMode,
-    lmpStats,
     mcStats,
     points,
     sourcesReady,
@@ -731,7 +860,7 @@ export default function GridMap({
     focusReach,
     isolatedConstraint,
     overview,
-    congestionColor,
+    forecastError,
     theme,
   ]);
 
@@ -747,17 +876,20 @@ export default function GridMap({
         ? overview?.constraints.find((c) => c.constraint_key === isolatedConstraint)
             ?.nodes.length
         : 0);
-    const desired = new Map<string, [number, number]>();
-    const alarmThreshold = localExtremeThreshold(
+    const desired = new Map<string, { coordinate: [number, number]; color: string }>();
+    const alarmThreshold = congestionExtremes ? congestionExtremes.positive : localExtremeThreshold(
       rows.map((row) => dataMode === "congestion" ? row.congestion : row.spp),
       dataMode === "congestion"
     );
+    const negativeCutoff = congestionExtremes?.negative ?? null;
     const alarmColor =
       dataMode === "congestion"
-        ? congestionAlarmColor(theme)
-        : lmpColor(1, theme);
+        ? (congestionExtremes ? congestionMapHaloColor(1, theme) : congestionAlarmColor(theme))
+        : lmpMapColor(1, theme);
+    const negativeAlarmColor = congestionMapHaloColor(-1, theme);
     if (
       !focusMembers &&
+      (alarmThreshold != null || negativeCutoff != null) &&
       ((dataMode === "congestion" && mcStats) || (dataMode === "lmp" && lmpStats))
     ) {
       const coordinates = new Map<string, [number, number]>();
@@ -771,12 +903,13 @@ export default function GridMap({
       }
       for (const row of rows) {
         const coordinate = coordinates.get(row.sp_id);
-        const alarm =
-          dataMode === "congestion"
-            ? !!mcStats && isLocalExtreme(row.congestion, alarmThreshold)
-            : !!lmpStats && isLocalExtreme(row.spp, alarmThreshold);
-        if (coordinate && alarm) {
-          desired.set(row.sp_id, coordinate);
+        if (!coordinate) continue;
+        const price = dataMode === "congestion" ? row.congestion : row.spp;
+        if (price == null || !Number.isFinite(price)) continue;
+        if (negativeCutoff != null && price <= negativeCutoff) {
+          desired.set(row.sp_id, { coordinate, color: negativeAlarmColor });
+        } else if (isLocalExtreme(price, alarmThreshold)) {
+          desired.set(row.sp_id, { coordinate, color: alarmColor });
         }
       }
     }
@@ -786,16 +919,16 @@ export default function GridMap({
       current.marker.remove();
       alarmMarkersRef.current.delete(spId);
     }
-    for (const [spId, coordinate] of desired) {
+    for (const [spId, { coordinate, color }] of desired) {
       const current = alarmMarkersRef.current.get(spId);
       if (current) {
-        current.element.style.setProperty("--alarm-halo", alarmColor);
+        current.element.style.setProperty("--alarm-halo", color);
         continue;
       }
       const element = document.createElement("div");
       element.className = "map-alarm-halo";
       element.setAttribute("aria-hidden", "true");
-      element.style.setProperty("--alarm-halo", alarmColor);
+      element.style.setProperty("--alarm-halo", color);
       element.style.pointerEvents = "none";
       const marker = new maplibregl.Marker({ element, anchor: "center" })
         .setLngLat(coordinate)
@@ -813,6 +946,7 @@ export default function GridMap({
     focusReach,
     isolatedConstraint,
     overview,
+    congestionExtremes,
     theme,
   ]);
 
@@ -871,6 +1005,7 @@ export default function GridMap({
         gtc: cssVar("--sf-gtc"),
         transmission: cssVar("--sf-transmission"),
         radial: cssVar("--sf-radial"),
+        radialHalo: cssVar("--sf-radial-halo"),
         lineOpacity: Number(cssVar("--sf-line-opacity")),
       };
       const setData = (id: string, data: GeoJSON.FeatureCollection) => {
@@ -884,7 +1019,7 @@ export default function GridMap({
       setData("ov-corridor", src.corridor);
       setData("ov-radial", src.radial);
 
-      const before = map.getLayer("sps") ? "sps" : undefined;
+      const before = map.getLayer("hub-casing") ? "hub-casing" : undefined;
       if (!map.getLayer("ov-gtc-axis")) {
         map.addLayer(
           {
@@ -968,44 +1103,46 @@ export default function GridMap({
         );
       }
       if (!map.getLayer("ov-radial")) {
-        map.addLayer(
-          {
-            id: "ov-radial",
-            type: "circle",
-            source: "ov-radial",
-            paint: {
-              "circle-color": "rgba(0,0,0,0)",
-              "circle-radius": [
-                "interpolate",
-                ["linear"],
-                ["zoom"],
-                4,
-                4,
-                8,
-                6,
-                12,
-                9,
-              ],
-              "circle-stroke-color": sf.radial,
-              "circle-stroke-width": 2,
-            },
+        const radialPaint: maplibregl.CircleLayerSpecification["paint"] = {
+          "circle-color": "transparent",
+          "circle-radius": ["interpolate", ["linear"], ["zoom"], 4, 4, 8, 6, 12, 9],
+        };
+        map.addLayer({
+          id: "ov-radial-halo",
+          type: "circle",
+          source: "ov-radial",
+          paint: {
+            ...radialPaint,
+            "circle-stroke-color": sf.radialHalo,
+            "circle-stroke-width": 3,
           },
-          before
-        );
+        }, "load-zone-casing");
+        map.addLayer({
+          id: "ov-radial",
+          type: "circle",
+          source: "ov-radial",
+          paint: {
+            ...radialPaint,
+            "circle-stroke-color": sf.radial,
+            "circle-stroke-width": 2,
+          },
+        }, "load-zone-casing");
       }
 
       map.setPaintProperty("ov-gtc-axis", "line-color", sf.gtc);
       map.setPaintProperty("ov-gtc-gate", "line-color", sf.gtc);
       map.setPaintProperty("ov-gtc-hit", "circle-color", sf.gtc);
       map.setPaintProperty("ov-corridor", "line-color", sf.transmission);
+      map.setPaintProperty("ov-corridor-hit", "line-color", sf.transmission);
       map.setPaintProperty("ov-corridor", "line-opacity", sf.lineOpacity);
       map.setPaintProperty("ov-radial", "circle-stroke-color", sf.radial);
+      map.setPaintProperty("ov-radial-halo", "circle-stroke-color", sf.radialHalo);
       const filt = (
         isolatedConstraint
           ? ["==", ["get", "constraint_key"], isolatedConstraint]
           : ["all"]
       ) as maplibregl.FilterSpecification;
-      for (const id of ["ov-gtc-axis", "ov-gtc-gate", "ov-gtc-hit", "ov-radial"])
+      for (const id of ["ov-gtc-axis", "ov-gtc-gate", "ov-gtc-hit", "ov-radial", "ov-radial-halo"])
         map.setFilter(id, filt);
       map.setFilter("ov-corridor", filt);
       map.setFilter("ov-corridor-hit", filt);
