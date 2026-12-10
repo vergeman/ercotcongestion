@@ -17,7 +17,6 @@ const DATA_MODES: { key: MapDataMode; label: string }[] = [
 
 interface Props {
   activeWorkspace?: "map" | "matrix";
-  onNavigate?: (workspace: "map" | "matrix") => void;
   // The two orthogonal axes (0130): `view` picks the layout — Forecast | Market
   // (single maps), Compare (the prediction | ERCOT split), Error (forecast −
   // realized congestion); `dataMode` picks the ERCOT quantity a single/compare
@@ -37,7 +36,6 @@ interface Props {
 
 export default function Header({
   activeWorkspace = "map",
-  onNavigate,
   view,
   onView,
   dataMode,
@@ -49,7 +47,7 @@ export default function Header({
 }: Props) {
   return (
     <header className={`header header--${activeWorkspace}`}>
-      <HeaderNav active={activeWorkspace} onNavigate={onNavigate} />
+      <HeaderNav active={activeWorkspace} />
 
       {activeWorkspace === "map" && <div className="header__controls">
         <div className="view-toggle" role="group" aria-label="Map view">

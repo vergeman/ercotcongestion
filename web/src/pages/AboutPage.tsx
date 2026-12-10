@@ -1,7 +1,8 @@
-import { Link } from "react-router-dom";
+import { Link, useLocation } from "react-router-dom";
 import HeaderNav from "../components/layout/HeaderNav";
 import { CURATED_EVENTS } from "../lib/events";
 import { buildMapLink } from "../lib/mapLinks";
+import { navigationHref } from "../lib/navigation";
 import "./about-page.css";
 
 const introVideo = "/screenshots/ercot-congestion-intro.mp4";
@@ -29,6 +30,7 @@ function Formula({ children }: { children: string }) {
 }
 
 export default function AboutPage() {
+  const { search } = useLocation();
   return (
     <div className="about-page">
       <header className="about-page__topbar">
@@ -80,23 +82,23 @@ export default function AboutPage() {
           <h2 id="four-pages">The Four Pages of ERCOT Congestion</h2>
           <ul className="about-page__page-list">
             <li>
-              <Link to="/">Homepage Brief</Link>: a daily scan of nodal
+              <Link to={navigationHref("/", search)}>Homepage Brief</Link>: a daily scan of nodal
               congestion and constraint shadow prices of interest, typically
               outside their recent p10-p90 30-day range.
             </li>
             <li>
-              <Link to="/map">Map</Link>: displays nodal congestion, LMPs, and
+              <Link to={navigationHref("/map", search)}>Map</Link>: displays nodal congestion, LMPs, and
               each constraint’s electrical footprint. Toggle between forecast
               and settlement data. Hourly playback shows when and where
               congestion occurs.
             </li>
             <li>
-              <Link to="/matrix">Matrix</Link>: explore recovered shift factors
+              <Link to={navigationHref("/matrix", search)}>Matrix</Link>: explore recovered shift factors
               and each constraint’s congestion contribution to a node. It shows
               why a node prices the way it does.
             </li>
             <li>
-              <Link to="/scoreboard">Scoreboard</Link>: evaluates the forecast
+              <Link to={navigationHref("/scoreboard", search)} reloadDocument>Scoreboard</Link>: evaluates the forecast
               over time and against baselines.
             </li>
           </ul>

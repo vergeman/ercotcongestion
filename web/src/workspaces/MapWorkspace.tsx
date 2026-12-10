@@ -42,12 +42,11 @@ const MOBILE_BREAKPOINT = "(max-width: 767px)";
 export interface MapWorkspaceProps {
   active: boolean;
   session: ReturnType<typeof useExplorerSession>;
-  onNavigate: (workspace: "map" | "matrix") => void;
   routeSearch: string;
   onSelectionRouteChange: (search: string) => void;
 }
 
-export default function MapWorkspace({ active, session, onNavigate, routeSearch, onSelectionRouteChange }: MapWorkspaceProps) {
+export default function MapWorkspace({ active, session, routeSearch, onSelectionRouteChange }: MapWorkspaceProps) {
   const isMobile = useMediaQuery(MOBILE_BREAKPOINT);
   useTheme();
   const {
@@ -694,7 +693,6 @@ export default function MapWorkspace({ active, session, onNavigate, routeSearch,
     <>
       <Header
         activeWorkspace="map"
-        onNavigate={onNavigate}
         view={view}
         onView={handleView}
         dataMode={dataMode}

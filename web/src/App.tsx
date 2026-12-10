@@ -18,10 +18,10 @@ export function ExplorerApp() {
   const routerNavigate = useNavigate();
   const workspace = location.pathname.startsWith("/matrix") ? "matrix" : "map";
   const navigate = useCallback(
-    (next: "map" | "matrix", search = location.search) => {
+    (next: "map" | "matrix", search: string) => {
       routerNavigate({ pathname: next === "map" ? "/map" : "/matrix", search });
     },
-    [location.search, routerNavigate]
+    [routerNavigate]
   );
 
   const withCoord = useCallback(
@@ -65,7 +65,6 @@ export function ExplorerApp() {
         <MapWorkspace
           active={workspace === "map"}
           session={session}
-          onNavigate={navigate}
           routeSearch={location.search}
           onSelectionRouteChange={(search) =>
             navigate("map", withCoord(search))
@@ -77,7 +76,6 @@ export function ExplorerApp() {
         <>
           <Header
             activeWorkspace="matrix"
-            onNavigate={navigate}
             view="forecast"
             onView={() => {}}
             dataMode="congestion"
