@@ -26,6 +26,7 @@ import {
   shiftFactorColor,
   type LmpStats,
   type CongestionStats,
+  type CongestionExtremeThresholds,
 } from "../../lib/colors";
 import { cssVar, onThemeChange, useTheme } from "../../lib/theme";
 
@@ -168,6 +169,7 @@ interface Props {
   side?: "prediction" | "actual";
   onMapReady?: (map: maplibregl.Map) => void;
   forecastError?: boolean;
+  congestionExtremes: CongestionExtremeThresholds | null;
   // Disable hover-only interactions on touch screens.
   tapOnly?: boolean;
 }
@@ -193,6 +195,7 @@ export default function GridMap({
   onConstraintSelect,
   onMapReady,
   forecastError = false,
+  congestionExtremes,
   tapOnly = false,
 }: Props) {
   const theme = useTheme();
@@ -765,17 +768,20 @@ export default function GridMap({
         ? overview?.constraints.find((c) => c.constraint_key === isolatedConstraint)
             ?.nodes.length
         : 0);
-    const desired = new Map<string, [number, number]>();
-    const alarmThreshold = localExtremeThreshold(
+    const desired = new Map<string, { coordinate: [number, number]; color: string }>();
+    const alarmThreshold = congestionExtremes ? congestionExtremes.positive : localExtremeThreshold(
       rows.map((row) => dataMode === "congestion" ? row.congestion : row.spp),
       dataMode === "congestion"
     );
+    const negativeCutoff = congestionExtremes?.negative ?? null;
     const alarmColor =
       dataMode === "congestion"
         ? congestionAlarmColor(theme)
         : lmpColor(1, theme);
+    const negativeAlarmColor = congestionColor(-1, theme);
     if (
       !focusMembers &&
+      (alarmThreshold != null || negativeCutoff != null) &&
       ((dataMode === "congestion" && mcStats) || (dataMode === "lmp" && lmpStats))
     ) {
       const coordinates = new Map<string, [number, number]>();
@@ -789,12 +795,13 @@ export default function GridMap({
       }
       for (const row of rows) {
         const coordinate = coordinates.get(row.sp_id);
-        const alarm =
-          dataMode === "congestion"
-            ? !!mcStats && isLocalExtreme(row.congestion, alarmThreshold)
-            : !!lmpStats && isLocalExtreme(row.spp, alarmThreshold);
-        if (coordinate && alarm) {
-          desired.set(row.sp_id, coordinate);
+        if (!coordinate) continue;
+        const price = dataMode === "congestion" ? row.congestion : row.spp;
+        if (price == null || !Number.isFinite(price)) continue;
+        if (negativeCutoff != null && price <= negativeCutoff) {
+          desired.set(row.sp_id, { coordinate, color: negativeAlarmColor });
+        } else if (isLocalExtreme(price, alarmThreshold)) {
+          desired.set(row.sp_id, { coordinate, color: alarmColor });
         }
       }
     }
@@ -804,16 +811,16 @@ export default function GridMap({
       current.marker.remove();
       alarmMarkersRef.current.delete(spId);
     }
-    for (const [spId, coordinate] of desired) {
+    for (const [spId, { coordinate, color }] of desired) {
       const current = alarmMarkersRef.current.get(spId);
       if (current) {
-        current.element.style.setProperty("--alarm-halo", alarmColor);
+        current.element.style.setProperty("--alarm-halo", color);
         continue;
       }
       const element = document.createElement("div");
       element.className = "map-alarm-halo";
       element.setAttribute("aria-hidden", "true");
-      element.style.setProperty("--alarm-halo", alarmColor);
+      element.style.setProperty("--alarm-halo", color);
       element.style.pointerEvents = "none";
       const marker = new maplibregl.Marker({ element, anchor: "center" })
         .setLngLat(coordinate)
@@ -831,6 +838,7 @@ export default function GridMap({
     focusReach,
     isolatedConstraint,
     overview,
+    congestionExtremes,
     theme,
   ]);
 

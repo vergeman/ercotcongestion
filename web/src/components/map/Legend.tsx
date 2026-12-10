@@ -18,6 +18,7 @@ import {
   lmpColor,
   type LmpStats,
   type CongestionStats,
+  type CongestionExtremeThresholds,
 } from "../../lib/colors";
 
 interface Props {
@@ -26,6 +27,7 @@ interface Props {
   lmpStats: LmpStats | null;
   mcStats: CongestionStats | null;
   forecastError?: boolean;
+  congestionExtremes: CongestionExtremeThresholds | null;
   // Forecast-error palette options.
   titleOverride?: string;
   signLabels?: { neg: string; pos: string };
@@ -211,6 +213,7 @@ export default function Legend({
   lmpStats,
   mcStats,
   forecastError = false,
+  congestionExtremes,
   titleOverride,
   signLabels,
   barGradientOverride,
@@ -303,25 +306,32 @@ export default function Legend({
   const negLabel = signLabels?.neg ?? "Export";
   const posLabel = signLabels?.pos ?? "Import";
   const alarmThreshold = useMemo(
-    () => localExtremeThreshold(
+    () => congestionExtremes ? null : localExtremeThreshold(
       rows.map((row) => isCongestion ? row.congestion : row.spp),
       isCongestion
     ),
-    [isCongestion, rows]
+    [congestionExtremes, isCongestion, rows]
   );
   // Keep the halo key visible so the legend does not shift.
-  const extremePrice = isCongestion && mcStats
-    ? {
+  const extremePrices = isPriceCongestion && mcStats && congestionExtremes
+    ? [
+        { color: congestionColor(-1, theme), active: congestionExtremes.negative != null },
+        { color: congestionAlarmColor(theme), active: congestionExtremes.positive != null },
+      ]
+    : isCongestion && mcStats
+    ? [{
         color: congestionAlarmColor(theme),
         active: alarmThreshold != null,
-      }
+      }]
     : isLmp && lmpStats
-    ? {
+    ? [{
         color: lmpColor(1, theme),
         active: alarmThreshold != null,
-      }
-    : null;
-  const extremePriceTip = extremePrice?.active
+      }]
+    : [];
+  const extremePriceTip = isPriceCongestion
+    ? `Blue marks the most negative 1% of negative congestion. Red marks the highest 1% of positive congestion. Each side activates when its cutoff magnitude reaches $${EXTREME_PRICE_THRESHOLD}/MWh.`
+    : alarmThreshold != null
     ? `Highlights the highest-priced 1% of nodes at the current hour, only when their cutoff is at least $${EXTREME_PRICE_THRESHOLD}/MWh. The highlighted nodes may change as playback advances.`
     : `No local outlier halos at this hour. Halos highlight the highest-priced 1% of nodes only when their cutoff is at least $${EXTREME_PRICE_THRESHOLD}/MWh.`;
 
@@ -413,16 +423,20 @@ export default function Legend({
         </div>
       )}
 
-      {extremePrice && (
+      {extremePrices.length > 0 && (
         <Tooltip
           as="div"
           className="legend__alarm"
           tip={extremePriceTip}
         >
-          <span
-            className={`legend__alarm-swatch${extremePrice.active ? "" : " legend__alarm-swatch--inactive"}`}
-            style={{ backgroundColor: extremePrice.color }}
-          />
+          {extremePrices.map(({ active, color }) => (
+            <span
+              key={color}
+              aria-hidden="true"
+              className={`legend__alarm-swatch${active ? "" : " legend__alarm-swatch--inactive"}`}
+              style={{ backgroundColor: color }}
+            />
+          ))}
           <span className="label legend__alarm-text">Extreme 1% prices</span>
         </Tooltip>
       )}

@@ -86,10 +86,39 @@ export function localExtremeThreshold(
 ): number | null {
   const valid = values.filter(
     (value): value is number => value != null && isFinite(value) && (!positiveOnly || value > 0)
-  ).sort((a, b) => b - a);
-  if (!valid.length) return null;
-  const threshold = valid[Math.max(0, Math.ceil(valid.length * 0.01) - 1)];
-  return threshold >= EXTREME_PRICE_THRESHOLD ? threshold : null;
+  );
+  return topExtremeThreshold(valid);
+}
+
+function topExtremeThreshold(values: number[]): number | null {
+  if (!values.length) return null;
+  const rank = Math.ceil(values.length * 0.01);
+  const eligible = values.filter((value) => value >= EXTREME_PRICE_THRESHOLD);
+  if (eligible.length < rank) return null;
+  eligible.sort((a, b) => b - a);
+  return eligible[rank - 1];
+}
+
+export interface CongestionExtremeThresholds {
+  negative: number | null;
+  positive: number | null;
+}
+
+export function localCongestionExtremeThresholds(
+  values: Array<number | null | undefined>
+): CongestionExtremeThresholds {
+  const negatives: number[] = [];
+  const positives: number[] = [];
+  for (const value of values) {
+    if (value == null || !Number.isFinite(value)) continue;
+    if (value < 0) negatives.push(-value);
+    if (value > 0) positives.push(value);
+  }
+  const negativeMagnitude = topExtremeThreshold(negatives);
+  return {
+    negative: negativeMagnitude == null ? null : -negativeMagnitude,
+    positive: topExtremeThreshold(positives),
+  };
 }
 
 export function isLocalExtreme(value: number | null, threshold: number | null): boolean {

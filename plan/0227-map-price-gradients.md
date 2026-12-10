@@ -99,7 +99,7 @@ Branch: refactor/0227-map-price-gradients
   windows, playback, and scrubbing. Check that the five ticks and histogram
   align with the ramp.
 
-* [ ] Check the December baseline, Rabbit Hill, Far West Sign Flip, Winter
+* [x] Check the December baseline, Rabbit Hill, Far West Sign Flip, Winter
   Storm Fern, and Congestion without scarcity. Quiet values should stay
   muted, large values should show shade differences, and halo eligibility
   should follow the signed $500/MWh cutoff rule.
