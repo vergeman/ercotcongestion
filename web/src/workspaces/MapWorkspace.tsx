@@ -40,18 +40,19 @@ import type {
 const MOBILE_BREAKPOINT = "(max-width: 767px)";
 
 export interface MapWorkspaceProps {
+  active: boolean;
   session: ReturnType<typeof useExplorerSession>;
   onNavigate: (workspace: "map" | "matrix") => void;
   routeSearch: string;
   onSelectionRouteChange: (search: string) => void;
 }
 
-export default function MapWorkspace({ session, onNavigate, routeSearch, onSelectionRouteChange }: MapWorkspaceProps) {
+export default function MapWorkspace({ active, session, onNavigate, routeSearch, onSelectionRouteChange }: MapWorkspaceProps) {
   const isMobile = useMediaQuery(MOBILE_BREAKPOINT);
   useTheme();
   const {
     view, setView, dataMode, setDataMode, target, selectTarget,
-  } = useMapRouteState({ search: routeSearch, onChange: onSelectionRouteChange });
+  } = useMapRouteState({ active, search: routeSearch, onChange: onSelectionRouteChange });
   const [targetUnavailable, setTargetUnavailable] = useState(false);
   const handledTargetRef = useRef<string | null>(null);
   const {
@@ -304,6 +305,7 @@ export default function MapWorkspace({ session, onNavigate, routeSearch, onSelec
 
   // Apply node and constraint links once the map and cursor are ready.
   useEffect(() => {
+    if (!active) return;
     if (!target) {
       handledTargetRef.current = null;
       queueMicrotask(() => setTargetUnavailable(false));
@@ -364,7 +366,7 @@ export default function MapWorkspace({ session, onNavigate, routeSearch, onSelec
         setLockedConstraintId(null);
         setTargetUnavailable(true);
       });
-  }, [target, topologyReady, spPoints, handleSpClickPrediction, cursorTs, focusReachKey, loadReach]);
+  }, [active, target, topologyReady, spPoints, handleSpClickPrediction, cursorTs, focusReachKey, loadReach]);
 
   const handleCloseReach = useCallback(() => {
     setReach(null);

@@ -3,7 +3,7 @@ import type { MapDataMode, MapView } from "../../api/types";
 
 interface MapViewControlsOptions {
   view: MapView;
-  setView: (v: MapView) => void;
+  setView: (v: MapView, data: MapDataMode) => void;
   dataMode: MapDataMode;
   setDataMode: (d: MapDataMode) => void;
   isMobile: boolean;
@@ -29,15 +29,11 @@ export function useMapViewControls({
   );
 
   const handleView = useCallback((v: MapView) => {
-    if (v === "error" && view !== "error") {
-      prevDataModeRef.current = dataMode;
-      setDataMode("congestion");
-    } else if (v !== "error" && view === "error") {
-      setDataMode(prevDataModeRef.current);
-    }
-    setView(v);
+    if (v === "error" && view !== "error") prevDataModeRef.current = dataMode;
+    const nextData = v === "error" ? "congestion" : view === "error" ? prevDataModeRef.current : dataMode;
+    setView(v, nextData);
     setShowConstraints(v === "forecast" || v === "error");
-  }, [view, dataMode, setView, setDataMode]);
+  }, [view, dataMode, setView]);
 
   const handleDataMode = useCallback((d: MapDataMode) => {
     if (view === "error") return;

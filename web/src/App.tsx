@@ -63,6 +63,7 @@ export function ExplorerApp() {
           one-time map requests survive a visit to Matrix. */}
       <div style={{ display: workspace === "map" ? "contents" : "none" }}>
         <MapWorkspace
+          active={workspace === "map"}
           session={session}
           onNavigate={navigate}
           routeSearch={location.search}
