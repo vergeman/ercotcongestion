@@ -89,23 +89,29 @@
   /* Not data. These are the labels, halos and strokes drawn over the ground,
      and they are the part of the map that must flip with the theme. The data
      palettes in lib/colors.ts deliberately do NOT flip -- see that file. */
-  --map-label: #5b6b7f;
-  --map-halo: #0a0d12;
+  --map-label: #718096;
+  --map-halo: #0b0f14;
   --map-outline: #2b3545;              /* Texas state boundary stroke */
   --map-outline-fill: rgba(255, 255, 255, 0.022);
   --map-node-hover: #ffffff;           /* selection ring; must beat the ground */
-  --map-node-null: #1a4731;            /* no data for this node */
+  --map-node-null: #1e293b;
+  --map-node-null-stroke: #475569;
+  --map-node-cool-price-stroke: rgba(148, 163, 184, 0.5);
+  --map-node-dark-price-stroke: rgba(226, 232, 240, 0.25);
   --map-node-idle: #c9d3df;            /* overlay node at rest */
   --map-aggregate-label: #0b0f14;
+  --map-aggregate-stroke: #cbd5e1;
+  --map-aggregate-casing: #0b0f14;
 
   /* SF overlay constraint types. These are categorical annotation colors; form
      carries the primary type cue, so their luminance can follow the ground. */
-  --sf-gtc: #e0a83a;          /* region — warm gold cloud */
-  --sf-transmission: #a78bfa; /* corridor / MST */
+  --sf-gtc: #94a3b8;          /* dashed axis and gates */
+  --sf-transmission: #94a3b8; /* solid corridor */
   --sf-radial: #2dd4bf;       /* single point */
+  --sf-radial-halo: #0b0f14;
   --sf-untyped: #94a3b8;      /* located, no type verdict */
   /* Constraint marks are an annotation plane over the data field. Keep their
-     energy below the node colors: shape (cloud, corridor, ring) does most of
+     energy below the node colors: shape (gates, corridor, ring) does most of
      the type work, while hue is a secondary cue. */
   --sf-glow-opacity: 0.14;
   --sf-core-opacity: 0.26;
@@ -152,26 +158,27 @@
   --violet: #7c3aed;
 
   --map-label: #64748b;
-  --map-halo: #ffffff;
+  --map-halo: #f8fafc;
   --map-outline: #c0cbd9;
   --map-outline-fill: rgba(15, 23, 42, 0.028);
   --map-node-hover: #0f172a;
-  --map-node-null: #c7d9cd;
+  --map-node-near-zero-stroke: #94a3b8;
+  --map-node-dark-price-stroke: initial;
+  --map-node-null: #e2e8f0;
+  --map-node-null-stroke: #64748b;
   --map-node-idle: #46596e;
   --map-aggregate-label: #0f172a;
+  --map-aggregate-stroke: #1e293b;
+  --map-aggregate-casing: #ffffff;
 
-  /* A light-ground companion palette: the yellow GTC cloud separates from
-     blue/red error fills and violet corridors without becoming a second heatmap. */
-  --sf-gtc: rgb(234, 179, 8);
-  --sf-transmission: #6d5aa8;
-  --sf-radial: #16827a;
+  --sf-gtc: #475569;
+  --sf-transmission: #64748b;
+  --sf-radial: #0f766e;
+  --sf-radial-halo: #ffffff;
   --sf-untyped: #64748b;
-  /* White ground makes translucent color look much louder than it does on the
-     dark map. A smaller, quieter annotation layer lets the error field stay
-     primary and prevents the GTC cloud from reading as a second heatmap. */
   --sf-glow-opacity: 0.1;
   --sf-core-opacity: 0.22;
-  --sf-line-opacity: 0.38;
+  --sf-line-opacity: 0.6;
 
   color-scheme: light;
 }

@@ -15,4 +15,8 @@
 .pane-badge__stat { pointer-events: auto; cursor: help; }
 .pane-badge__key { color: var(--text-muted); }
 .pane-badge__stat b { color: var(--text-primary); font-weight: 600; }
+:root:not([data-theme='light']) .pane-badge__title { color: #f8fafc; }
+:root:not([data-theme='light']) .pane-badge__coord,
+:root:not([data-theme='light']) .pane-badge__key { color: var(--text-dim); }
+:root:not([data-theme='light']) .pane-badge__stat b { color: #f1f5f9; }
 .pane-badge__preview { align-self: flex-start; margin-top: 2px; padding: 1px 6px; border: 1px solid var(--accent); border-radius: 3px; font-family: var(--font-label); font-weight: var(--fw-label); font-size: var(--fs-body); letter-spacing: var(--track-label); color: var(--accent); }

@@ -7,7 +7,8 @@ import {
   normalizeLmp,
   localExtremeThreshold,
   EXTREME_PRICE_THRESHOLD,
-  LMP_SCALE_CONTROLS,
+  LMP_BUCKET_EDGES,
+  lmpBucketIndex,
   CONGESTION_BUCKET_EDGES,
   FORECAST_ERROR_SCALE_CONTROLS,
   congestionBucketIndex,
@@ -15,7 +16,10 @@ import {
   normalizeForecastError,
   congestionAlarmColor,
   congestionColor,
-  lmpColor,
+  congestionMapHaloColor,
+  congestionMapGradientCss,
+  lmpMapColor,
+  lmpGradientCss,
   type LmpStats,
   type CongestionStats,
   type CongestionExtremeThresholds,
@@ -65,32 +69,23 @@ function TypeMark({
   return (
     <svg width="18" height="12" className="legend__type-svg" aria-hidden="true">
       {mark === "region" && (
-        <rect
-          x="1"
-          y="2"
-          width="16"
-          height="8"
-          rx="4"
-          fill={color}
-          opacity="0.85"
-        />
+        <g stroke={color} strokeLinecap="round">
+          <path d="M1 6h16" strokeWidth="1.2" strokeDasharray="2 2" opacity=".7" />
+          <path d="M6 3v6m6-6v6" strokeWidth="2" opacity=".9" />
+        </g>
       )}
       {mark === "corridor" && (
-        <>
+        <g style={{ opacity: "var(--sf-line-opacity)" }}>
           <line x1="2" y1="6" x2="16" y2="6" stroke={color} strokeWidth="2" />
           <circle cx="2" cy="6" r="2" fill={color} />
           <circle cx="16" cy="6" r="2" fill={color} />
-        </>
+        </g>
       )}
       {mark === "point" && (
-        <circle
-          cx="9"
-          cy="6"
-          r="4"
-          fill="none"
-          stroke={color}
-          strokeWidth="2"
-        />
+        <>
+          <circle cx="9" cy="6" r="4" fill="none" stroke={cssVar("--sf-radial-halo")} strokeWidth="4" />
+          <circle cx="9" cy="6" r="4" fill="none" stroke={color} strokeWidth="2" />
+        </>
       )}
     </svg>
   );
@@ -116,64 +111,73 @@ const BAR_W = 280;
 type LegendTick = { value: number; pct: number };
 type LegendDomain = { start: number; end: number };
 
-const congestionPosition = (value: number) => (normalizeCongestion(value) + 1) * 50;
-const CONGESTION_TICKS = [-650, -10, 0, 10, 650].map((value) => ({
-  value, pct: congestionPosition(value),
-}));
-const CONGESTION_HIST_EDGES = [0, ...CONGESTION_BUCKET_EDGES.map(congestionPosition), 100];
-
-function anchorsFor(isCongestion: boolean): number[] {
-  if (!isCongestion) return LMP_SCALE_CONTROLS.map(([value]) => value);
-  return [
-    ...FORECAST_ERROR_SCALE_CONTROLS.slice(1).map(([value]) => -value).reverse(),
-    0,
-    ...FORECAST_ERROR_SCALE_CONTROLS.map(([value]) => value),
-  ];
+function fixedLegend(
+  ticks: number[], edges: readonly number[], position: (value: number) => number,
+) {
+  return {
+    ticks: ticks.map((value) => ({ value, pct: position(value) })),
+    edges: [0, ...edges.map(position), 100],
+  };
 }
 
-function legendDomain(min: number, max: number, isCongestion: boolean): LegendDomain {
-  const anchors = anchorsFor(isCongestion);
+const CONGESTION_LEGEND = fixedLegend(
+  [-650, -100, -10, 0, 10, 100, 650],
+  CONGESTION_BUCKET_EDGES,
+  (value) => (normalizeCongestion(value) + 1) * 50,
+);
+const LMP_LEGEND = fixedLegend(
+  [-100, 0, 10, 25, 100, 1000, 2500],
+  LMP_BUCKET_EDGES,
+  (value) => normalizeLmp(value) * 100,
+);
+const FORECAST_ERROR_ANCHORS = [
+  ...FORECAST_ERROR_SCALE_CONTROLS.slice(1).map(([value]) => -value).reverse(),
+  0,
+  ...FORECAST_ERROR_SCALE_CONTROLS.map(([value]) => value),
+];
+
+function legendDomain(min: number, max: number): LegendDomain {
+  const anchors = FORECAST_ERROR_ANCHORS;
   const start = [...anchors].reverse().find((value) => value <= min) ?? anchors[0];
   const end = anchors.find((value) => value >= max) ?? anchors[anchors.length - 1];
   return { start, end };
 }
 
-function colorPosition(value: number, isCongestion: boolean): number {
-  return isCongestion ? (normalizeForecastError(value) + 1) / 2 : normalizeLmp(value);
+function errorPosition(value: number): number {
+  return (normalizeForecastError(value) + 1) / 2;
 }
 
-function slicePosition(value: number, domainSlice: LegendDomain, isCongestion: boolean): number {
-  const start = colorPosition(domainSlice.start, isCongestion);
-  const end = colorPosition(domainSlice.end, isCongestion);
+function slicePosition(value: number, domainSlice: LegendDomain): number {
+  const start = errorPosition(domainSlice.start);
+  const end = errorPosition(domainSlice.end);
   const span = end - start;
   // The neutral congestion plateau intentionally shares one color position.
   if (Math.abs(span) < 1e-9) {
     return ((value - domainSlice.start) / (domainSlice.end - domainSlice.start || 1)) * 100;
   }
-  return ((colorPosition(value, isCongestion) - start) / span) * 100;
+  return ((errorPosition(value) - start) / span) * 100;
 }
 
-function legendTicks(domainSlice: LegendDomain, isCongestion: boolean): LegendTick[] {
+function legendTicks(domainSlice: LegendDomain): LegendTick[] {
   const { start, end } = domainSlice;
-  const anchors = anchorsFor(isCongestion);
+  const anchors = FORECAST_ERROR_ANCHORS;
   const candidates = anchors.filter((value) => value >= start && value <= end);
-  const reference = isCongestion ? 0 : 25;
   const extreme = start <= EXTREME_PRICE_THRESHOLD && end >= EXTREME_PRICE_THRESHOLD
     ? EXTREME_PRICE_THRESHOLD
     : null;
-  const ordered = [start, end, reference, 0, extreme]
+  const ordered = [start, end, 0, extreme]
     .filter((value): value is number => value != null && value >= start && value <= end)
-    .concat(candidates.filter((value) => value !== start && value !== end && value !== reference && value !== extreme)
+    .concat(candidates.filter((value) => value !== start && value !== end && value !== 0 && value !== extreme)
       .sort((a, b) => Math.abs(a - (start + end) / 2) - Math.abs(b - (start + end) / 2)));
   const selected: number[] = [];
-  const width = (value: number) => tickLabel(value, isCongestion).length * 7 + 6;
+  const width = (value: number) => tickLabel(value, true).length * 7 + 6;
   const fits = (value: number) => {
-    const center = (slicePosition(value, domainSlice, isCongestion) / 100) * BAR_W;
+    const center = (slicePosition(value, domainSlice) / 100) * BAR_W;
     const half = width(value) / 2;
     const left = value === start ? 0 : value === end ? BAR_W - width(value) : center - half;
     const right = left + width(value);
     return selected.every((other) => {
-      const otherCenter = (slicePosition(other, domainSlice, isCongestion) / 100) * BAR_W;
+      const otherCenter = (slicePosition(other, domainSlice) / 100) * BAR_W;
       const otherLeft = other === start ? 0 : other === end ? BAR_W - width(other) : otherCenter - width(other) / 2;
       return right + 4 <= otherLeft || left >= otherLeft + width(other) + 4;
     });
@@ -183,28 +187,44 @@ function legendTicks(domainSlice: LegendDomain, isCongestion: boolean): LegendTi
     selected.push(value);
   }
   selected.sort((a, b) => a - b);
-  return selected.map((value) => ({ value, pct: slicePosition(value, domainSlice, isCongestion) }));
+  return selected.map((value) => ({ value, pct: slicePosition(value, domainSlice) }));
 }
 
 function tickLabel(value: number, signed: boolean): string {
   return signed && value > 0 ? `+${formatDollar(value)}` : formatDollar(value);
 }
 
-function congestionTickLabel(value: number): string {
-  return value < 0 ? `−${formatDollar(-value)}` : tickLabel(value, true);
+function priceTickLabel(value: number): string {
+  const magnitude = Math.abs(value);
+  const label = magnitude >= 1000 ? `${magnitude / 1000}k` : String(magnitude);
+  return value < 0 ? `−${label}` : label;
 }
 
-function slicedGradient(domainSlice: LegendDomain, congestion: boolean): string {
-  const { start, end } = domainSlice;
-  if (start === end) return congestion ? congestionColor(0) : lmpColor(normalizeLmp(start));
-  const values = [start, ...anchorsFor(congestion).filter((value) => value > start && value < end), end];
+function slicedErrorGradient({ start, end }: LegendDomain): string {
+  if (start === end) return congestionColor(0);
+  const values = [start, ...FORECAST_ERROR_ANCHORS.filter((value) => value > start && value < end), end];
   const stops = values.map((value) => {
-    const color = congestion
-      ? congestionColor(normalizeForecastError(value))
-      : lmpColor(normalizeLmp(value));
-    return `${color} ${slicePosition(value, domainSlice, congestion)}%`;
+    const color = congestionColor(normalizeForecastError(value));
+    return `${color} ${slicePosition(value, { start, end })}%`;
   });
   return `linear-gradient(to right, ${stops.join(", ")})`;
+}
+
+function fixedBinStyle(edges: number[], index: number, height: string) {
+  const start = edges[index];
+  const end = edges[index + 1];
+  // Values on a color plateau share one position. Give those bins a visible stem.
+  if (start === end) {
+    const left = start === 0 ? "0" : start === 100 ? "calc(100% - 3px)" : `calc(${start}% - 1.5px)`;
+    return { left, width: "3px", height };
+  }
+  const startInset = start === 0 && edges[index - 1] === 0 ? 3 : 0;
+  const endInset = end === 100 && edges[index + 2] === 100 ? 3 : 0;
+  return {
+    left: startInset ? "3px" : `${start}%`,
+    width: `calc(${end - start}% - ${1 + startInset + endInset}px)`,
+    height,
+  };
 }
 
 export default function Legend({
@@ -227,66 +247,39 @@ export default function Legend({
   const isLmp = dataMode === "lmp";
   const isPriceCongestion = isCongestion && !forecastError;
 
-  // LMP and forecast error retain the cropped view of their dollar scales.
-  const domainSlice = useMemo(() => {
-    if (isPriceCongestion) return null;
-    const stats = isCongestion ? mcStats : lmpStats;
-    return stats?.n ? legendDomain(stats.min, stats.max, isCongestion) : null;
-  }, [isCongestion, isPriceCongestion, lmpStats, mcStats]);
-
-  const ticks = useMemo(() => {
-    if (isPriceCongestion) return CONGESTION_TICKS;
-    return domainSlice ? legendTicks(domainSlice, isCongestion) : [];
-  }, [domainSlice, isCongestion, isPriceCongestion]);
-
+  const fixed = forecastError ? null : isLmp ? LMP_LEGEND : CONGESTION_LEGEND;
+  const domainSlice = useMemo(
+    () => forecastError && mcStats?.n ? legendDomain(mcStats.min, mcStats.max) : null,
+    [forecastError, mcStats]
+  );
+  const ticks = useMemo(
+    () => fixed?.ticks ?? (domainSlice ? legendTicks(domainSlice) : []),
+    [domainSlice, fixed]
+  );
   const hist = useMemo(() => {
-    if (rows.length === 0) return null;
-    if (isPriceCongestion) {
-      const counts = new Array<number>(CONGESTION_BUCKET_EDGES.length + 1).fill(0);
-      for (const { congestion } of rows) {
-        if (congestion == null || !Number.isFinite(congestion)) continue;
-        counts[congestionBucketIndex(congestion)] += 1;
-      }
-      const peak = Math.max(...counts);
-      return peak ? { counts, peak } : null;
+    if (!rows.length || (!fixed && !domainSlice)) return null;
+    const counts = new Array<number>(fixed ? fixed.edges.length - 1 : HIST_BINS).fill(0);
+    for (const row of rows) {
+      const value = isLmp ? row.spp : row.congestion;
+      if (value == null || !Number.isFinite(value)) continue;
+      const index = domainSlice
+        ? Math.max(0, Math.min(HIST_BINS - 1, Math.floor(slicePosition(value, domainSlice) / 100 * HIST_BINS)))
+        : isLmp ? lmpBucketIndex(value) : congestionBucketIndex(value);
+      counts[index] += 1;
     }
-    if (!domainSlice) return null;
-    const counts = new Array(HIST_BINS).fill(0);
-    let n = 0;
-    if (isLmp && lmpStats) {
-      for (const r of rows) {
-        if (r.spp == null) continue;
-        let idx = Math.floor((slicePosition(r.spp, domainSlice, false) / 100) * HIST_BINS);
-        if (idx >= HIST_BINS) idx = HIST_BINS - 1;
-        if (idx < 0) idx = 0;
-        counts[idx] += 1;
-        n += 1;
-      }
-    } else if (isCongestion && mcStats) {
-      for (const r of rows) {
-        if (r.congestion == null) continue;
-        let idx = Math.floor((slicePosition(r.congestion, domainSlice, true) / 100) * HIST_BINS);
-        if (idx >= HIST_BINS) idx = HIST_BINS - 1;
-        if (idx < 0) idx = 0;
-        counts[idx] += 1;
-        n += 1;
-      }
-    } else {
-      return null;
-    }
-    if (n === 0) return null;
     const peak = Math.max(...counts);
-    return { counts, peak };
-  }, [rows, isLmp, isCongestion, isPriceCongestion, lmpStats, mcStats, domainSlice]);
+    return peak ? { counts, peak } : null;
+  }, [rows, isLmp, fixed, domainSlice]);
 
-  // Built from the palette functions so the bar tracks the theme (light gets the
-  // grey center + deepened ends); useTheme() above re-renders on a flip.
+  // The gradient is expressed in the same color space as the ticks and histogram.
   const barGradient =
     barGradientOverride ??
-    (domainSlice && slicedGradient(domainSlice, isCongestion)) ??
-    (isCongestion
-      ? `linear-gradient(to right, ${congestionColor(-1)}, ${congestionColor(0)}, ${congestionColor(1)})`
-      : `linear-gradient(to right, ${lmpColor(0)}, ${lmpColor(0.5)}, ${lmpColor(1)})`);
+    (domainSlice && slicedErrorGradient(domainSlice)) ??
+    (isPriceCongestion
+      ? congestionMapGradientCss(theme)
+      : isLmp
+      ? lmpGradientCss(theme)
+      : `linear-gradient(to right, ${congestionColor(-1)}, ${congestionColor(0)}, ${congestionColor(1)})`);
 
   // Title splits into a name (own line) and the quantity/equation (own line,
   // smaller). Built-ins carry both explicitly; an override is split on " · ".
@@ -303,8 +296,6 @@ export default function Legend({
     titleName = "DAM SPP / LMP";
     titleEq = "($/MWh)";
   }
-  const negLabel = signLabels?.neg ?? "Export";
-  const posLabel = signLabels?.pos ?? "Import";
   const alarmThreshold = useMemo(
     () => congestionExtremes ? null : localExtremeThreshold(
       rows.map((row) => isCongestion ? row.congestion : row.spp),
@@ -315,8 +306,8 @@ export default function Legend({
   // Keep the halo key visible so the legend does not shift.
   const extremePrices = isPriceCongestion && mcStats && congestionExtremes
     ? [
-        { color: congestionColor(-1, theme), active: congestionExtremes.negative != null },
-        { color: congestionAlarmColor(theme), active: congestionExtremes.positive != null },
+        { color: congestionMapHaloColor(-1, theme), active: congestionExtremes.negative != null },
+        { color: congestionMapHaloColor(1, theme), active: congestionExtremes.positive != null },
       ]
     : isCongestion && mcStats
     ? [{
@@ -325,7 +316,7 @@ export default function Legend({
       }]
     : isLmp && lmpStats
     ? [{
-        color: lmpColor(1, theme),
+        color: lmpMapColor(1, theme),
         active: alarmThreshold != null,
       }]
     : [];
@@ -336,7 +327,7 @@ export default function Legend({
     : `No local outlier halos at this hour. Halos highlight the highest-priced 1% of nodes only when their cutoff is at least $${EXTREME_PRICE_THRESHOLD}/MWh.`;
 
   return (
-    <div className="legend">
+    <div className={`legend${fixed ? " legend--dollar-scale" : ""}`}>
       <div className="legend__title label">{titleName}</div>
       {titleEq && <div className="legend__eq label">{titleEq}</div>}
       {/* This hour uses the most recent settled system price. */}
@@ -345,81 +336,45 @@ export default function Legend({
       )}
 
       {hist && (
-        <div className={`legend__hist${isPriceCongestion ? " legend__hist--fixed" : ""}`}>
+        <div className={`legend__hist${fixed ? " legend__hist--fixed" : ""}`}>
           {hist.counts.map((count, index) => {
             const height = `${count / hist.peak * 100}%`;
-            if (!isPriceCongestion) {
-              return <div key={index} className="legend__hist-bar" style={{ height }} />;
-            }
-            const edge = CONGESTION_HIST_EDGES[index];
-            const width = CONGESTION_HIST_EDGES[index + 1] - edge;
-            // The neutral interval maps to one position on the ramp.
-            const style = width
-              ? { left: `${edge}%`, width: `calc(${width}% - 1px)`, height }
-              : { left: `calc(${edge}% - 1.5px)`, width: "3px", height };
-            return <div key={index} className="legend__hist-bar" style={style} />;
+            const style = fixed ? fixedBinStyle(fixed.edges, index, height) : { height };
+            return <div key={index} className="legend__hist-bar" style={{ ...style, minHeight: count > 0 ? 1 : 0 }} />;
           })}
         </div>
       )}
 
       <div className="legend__bar" style={{ background: barGradient }} />
 
-      {isCongestion && (isPriceCongestion || mcStats) && (
-        <>
-          <div className="legend__ticks">
-            {ticks.map(({ value, pct }, index) => {
-              const atStart = isPriceCongestion ? index === 0 : pct === 0;
-              const atEnd = isPriceCongestion ? index === ticks.length - 1 : pct === 100;
-              const edgeClass = atStart ? " legend__tick--start" : atEnd ? " legend__tick--end" : "";
-              const alignedClass = isPriceCongestion && atEnd ? " legend__tick--inside-end" : "";
-              const style = isPriceCongestion || (!atStart && !atEnd) ? { left: `${pct}%` } : undefined;
-              return (
-                <span key={value} className={`label mono legend__tick${edgeClass}${alignedClass}`} style={style}>
-                  {isPriceCongestion ? congestionTickLabel(value) : tickLabel(value, true)}
-                </span>
-              );
-            })}
-          </div>
-          <div className="legend__labels">
-            <span className="label">{negLabel}</span>
-            <span className="label">{posLabel}</span>
-          </div>
-        </>
-      )}
-
-      {isCongestion && !isPriceCongestion && !mcStats && (
-        <div className="legend__labels">
-          <span className="label mono">—</span>
-          <span className="label mono">—</span>
-        </div>
-      )}
-
-      {isLmp && lmpStats && (
-        <div className="legend__ticks">
-          {ticks.map((t) => (
+      {(fixed || mcStats) && (
+        <div className={`legend__ticks${fixed ? " legend__ticks--fixed" : ""}`}>
+          {fixed && ticks.map(({ value, pct }) => (
             <span
-              key={t.value}
-              className={`label mono legend__tick${
-                t.pct === 0
-                  ? " legend__tick--start"
-                  : t.pct === 100
-                  ? " legend__tick--end"
-                  : ""
-              }`}
-              style={
-                t.pct === 0 || t.pct === 100 ? undefined : { left: `${t.pct}%` }
-              }
-            >
-              {tickLabel(t.value, false)}
-            </span>
+              key={`mark-${value}`}
+              className="legend__tick-mark"
+              style={{ left: `clamp(0px, ${pct}%, calc(100% - 1px))` }}
+              aria-hidden="true"
+            />
           ))}
+          {ticks.map(({ value, pct }, index) => {
+            const atStart = fixed ? index === 0 : pct === 0;
+            const atEnd = fixed ? index === ticks.length - 1 : pct === 100;
+            const edgeClass = atStart ? " legend__tick--start" : atEnd ? " legend__tick--end" : "";
+            const style = atStart || atEnd ? undefined : { left: `${pct}%` };
+            return (
+              <span key={value} className={`label mono legend__tick${edgeClass}`} style={style}>
+                {fixed ? priceTickLabel(value) : tickLabel(value, true)}
+              </span>
+            );
+          })}
         </div>
       )}
 
-      {isLmp && !lmpStats && (
+      {forecastError && (
         <div className="legend__labels">
-          <span className="label mono">—</span>
-          <span className="label mono">—</span>
+          <span className={mcStats ? "label" : "label mono"}>{mcStats ? signLabels?.neg : "—"}</span>
+          <span className={mcStats ? "label" : "label mono"}>{mcStats ? signLabels?.pos : "—"}</span>
         </div>
       )}
 
@@ -492,6 +447,10 @@ export default function Legend({
           width: ${BAR_W + 20}px;
           backdrop-filter: blur(4px);
         }
+        .legend--dollar-scale {
+          width: 360px;
+          max-width: calc(100% - 24px);
+        }
         .legend__title {
           font-size: var(--fs-md);
           font-weight: 600;
@@ -536,7 +495,6 @@ export default function Legend({
           flex: 1;
           background: var(--text-muted, #64748b);
           opacity: 0.55;
-          min-height: 1px;
         }
         .legend__hist--fixed {
           position: relative;
@@ -572,17 +530,26 @@ export default function Legend({
           opacity: 0.8;
           white-space: nowrap;
         }
-        .legend__tick::before {
+        .legend__ticks--fixed .legend__tick {
+          font-size: 10px;
+        }
+        .legend__ticks:not(.legend__ticks--fixed) .legend__tick::before {
           content: "";
-          position: absolute;
-          top: -6px;
           left: 50%;
-          width: 1px;
-          height: 4px;
           background: var(--text-muted);
         }
-        /* End ticks anchor to the bar edges (matching the Export/Import labels)
-           so they don't bleed past the container the way a centered −50% does. */
+        .legend__tick::before,
+        .legend__tick-mark {
+          position: absolute;
+          top: -6px;
+          width: 1px;
+          height: 4px;
+        }
+        .legend__tick-mark {
+          background: color-mix(in srgb, var(--text-muted), var(--text-secondary) 40%);
+          opacity: 0.85;
+        }
+        /* Keep endpoint labels inside the bar edges. */
         .legend__tick--start {
           left: 0;
           transform: none;
@@ -592,14 +559,10 @@ export default function Legend({
           right: 0;
           transform: none;
         }
-        .legend__tick--inside-end {
-          right: auto;
-          transform: translateX(-100%);
-        }
-        .legend__tick--start::before {
+        .legend__ticks:not(.legend__ticks--fixed) .legend__tick--start::before {
           left: 0;
         }
-        .legend__tick--end::before {
+        .legend__ticks:not(.legend__ticks--fixed) .legend__tick--end::before {
           left: auto;
           right: 0;
         }
