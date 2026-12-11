@@ -109,9 +109,13 @@ def sf_artifact_to_db(conn, *, run_id: str, delivery_date, sf_npz: bytes,
 def persist_sf_mu_artifact(conn, SF: pd.DataFrame, E_mu: pd.DataFrame, *,
                            run_id: str, delivery_date,
                            horizon: int = 1,
-                           sf_provenance: SfWindowProvenance | None = None) -> bytes:
+                           sf_provenance: SfWindowProvenance | None = None,
+                           p_bind: pd.DataFrame | None = None,
+                           mu_gbm: pd.DataFrame | None = None,
+                           binding_threshold: float | None = None) -> bytes:
     """Build and persist one SF+μ artifact."""
-    blob = build_sf_mu_artifact(SF, E_mu)
+    blob = build_sf_mu_artifact(SF, E_mu, p_bind=p_bind, mu_gbm=mu_gbm,
+                                binding_threshold=binding_threshold)
     sf_artifact_to_db(conn, run_id=run_id, delivery_date=delivery_date, sf_npz=blob,
                       horizon=horizon, sf_provenance=sf_provenance)
     return blob
