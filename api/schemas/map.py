@@ -145,6 +145,30 @@ class ConstraintReach(BaseModel):
     sps: list[ReachSp]
 
 
+class ConstraintReachHour(BaseModel):
+    ts: datetime
+    forecast_mu: float | None
+    p_bind: float | None
+    mu_gbm: float | None
+    dam_mu: float | None
+    dam_status: Literal["bound", "did_not_bind", "unavailable"]
+
+
+class ConstraintReachDay(BaseModel):
+    delivery_date: date
+    run_id: str
+    horizon: int | None
+    binding_threshold: float | None
+    hours: list[ConstraintReachHour]
+
+
+class ConstraintReachHourly(ConstraintReach):
+    """Opt-in fields alongside the ordinary reach response."""
+
+    hourly: ConstraintReachDay
+    zero_members: int | None = None
+
+
 class OverviewConstraint(BaseModel):
     """One constraint in the de-piled overview (a ``/map/overview`` row).
 

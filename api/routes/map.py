@@ -5,11 +5,12 @@ from __future__ import annotations
 from datetime import date, datetime
 from typing import Literal
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, HTTPException, Query
 
 from api.dependencies import server_selected_run as _server_selected_run
 from api.schemas.map import (
     ConstraintReach,
+    ConstraintReachHourly,
     ExposuresResponse,
     MapFitMetadata,
     MapScorecard,
@@ -62,7 +63,7 @@ def get_map_exposures(
 
 @router.get(
     "/reach",
-    response_model=ConstraintReach,
+    response_model=ConstraintReachHourly | ConstraintReach,
     summary="Top-k nodes a constraint drives (constraint click)",
 )
 def get_map_reach(
@@ -88,7 +89,11 @@ def get_map_reach(
         le=1.0,
         description="Absolute |SF| floor, combined with min_frac as max(min_frac*peak, abs_floor).",
     ),
+    hourly: bool = Query(False, description="Include the Central Time day's hourly series. Requires t."),
 ) -> ConstraintReach:
+    """Serve Map constraint clicks and Matrix Detail's opt-in hourly results."""
+    if hourly and t is None:
+        raise HTTPException(status_code=422, detail="t is required when hourly is true.")
     return detail.reach(
         constraint,
         k,
@@ -96,6 +101,7 @@ def get_map_reach(
         full,
         min_frac,
         abs_floor,
+        hourly=hourly,
         coordinates=_sp_coords,
         metadata=_sp_metadata,
     )

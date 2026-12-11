@@ -23,6 +23,7 @@ from api.routes import map as map_module
 from api.services.map import aggregate, common as map_common
 from api.services.map import summary as map_summary
 from compute.projection.codecs import build_sf_mu_artifact
+from compute.time import ct_day_bounds
 from api.schemas.map import MapMeta, MapOverview
 
 WS = datetime(2025, 11, 4, tzinfo=timezone.utc)
@@ -320,6 +321,7 @@ def test_reach_signed_with_coords(client, fake_pool, monkeypatch):
     assert r.status_code == 200, r.text
     body = r.json()
     assert body["constraint_key"] == "CONSTR_A"
+    assert "hourly" not in body
     assert body["available"] is True
     assert body["max_abs_sf"] == pytest.approx(0.72)
     assert body["binding_hours"] == 2          # per-day, from the artifact E_mu
@@ -459,6 +461,88 @@ def test_reach_reports_a_constraint_absent_from_the_day(client, fake_pool):
     assert body["available"] is False
     assert body["unavailable_reason"] == "constraint_not_in_artifact"
     assert body["sps"] == []
+
+
+@pytest.mark.parametrize("t", [None, "not-a-timestamp"])
+def test_hourly_reach_requires_timestamp(client, t):
+    params = {"constraint": "A|B", "hourly": True}
+    if t is not None:
+        params["t"] = t
+    assert client.get("/map/reach", params=params).status_code == 422
+
+
+@pytest.mark.parametrize("day,n_hours,variant", [
+    ("2026-07-01", 24, "legacy"),
+    ("2026-03-08", 23, "partial"),
+    ("2026-11-01", 25, "missing"),
+])
+def test_hourly_reach_exact_ct_day(client, fake_pool, monkeypatch, day, n_hours, variant):
+    monkeypatch.setattr(map_module, "_SP_COORDS", {})
+    monkeypatch.setattr(map_module, "_SP_METADATA", {})
+    start, end = ct_day_bounds(day)
+    hours = pd.date_range(start, end, freq="h", inclusive="left")
+    key = "A|B"
+    sf = pd.DataFrame({"LZ_WEST": [0.72], "LZ_NORTH": [-0.4], "LZ_SOUTH": [0.0]}, index=[key])
+    e_mu = pd.DataFrame({key: 2.0}, index=hours)
+    fake_pool.cursor.queue([{"run_id": "active-model"}])
+    horizon = {"legacy": 1, "partial": 2, "missing": None}[variant]
+    fake_pool.cursor.queue([{"h": horizon}])
+    if variant == "legacy":
+        fake_pool.cursor.queue([{"sf_npz": build_sf_mu_artifact(sf, e_mu)}])
+    if variant == "partial":
+        probability = pd.DataFrame({key: [0.25, 0.0]}, index=hours[[0, 2]])
+        severity = pd.DataFrame({key: [8.0, 1.0]}, index=hours[[0, 2]])
+        partial_mu = e_mu.iloc[:-1].copy()
+        partial_mu.iloc[1:, 0] = 0.0
+        fake_pool.cursor.queue([{"sf_npz": build_sf_mu_artifact(
+            sf, partial_mu, p_bind=probability, mu_gbm=severity, binding_threshold=0.0,
+        )}])
+    fake_pool.cursor.queue([
+        {"interval_ts": hours[0], "is_pair": True, "shadow_price": 0.0001, "covered": True},
+        {"interval_ts": hours[1], "is_pair": False, "shadow_price": 20.0, "covered": True},
+        {"interval_ts": hours[2], "is_pair": True, "shadow_price": 0.0, "covered": True},
+        {"interval_ts": hours[3], "is_pair": True, "shadow_price": None, "covered": True},
+    ])
+    if variant == "missing":
+        fake_pool.cursor.queue([{"d": DAY}])
+        fake_pool.cursor.queue([{"h": 1}])
+        fake_pool.cursor.queue([{"sf_npz": build_sf_mu_artifact(sf, e_mu)}])
+    fake_pool.cursor.queue([])
+
+    r = client.get("/map/reach", params={
+        "constraint": key, "hourly": True, "t": hours[-1].isoformat(), "full": True, "min_frac": 0,
+    })
+    assert r.status_code == 200, r.text
+    body = r.json()
+    series = body["hourly"]
+    assert series["delivery_date"] == day
+    assert series["run_id"] == "active-model"
+    assert series["horizon"] == horizon
+    assert series["binding_threshold"] == (0.0 if variant == "partial" else None)
+    assert (body["negative_members"], body["positive_members"], body["zero_members"]) == (1, 1, 1)
+    assert [sp["settlement_point"] for sp in body["sps"]] == ["LZ_WEST", "LZ_NORTH"]
+    rows = series["hours"]
+    assert len(rows) == n_hours
+    assert list(pd.to_datetime([row["ts"] for row in rows])) == list(hours)
+    assert [row["dam_status"] for row in rows[:5]] == [
+        "bound", "did_not_bind", "did_not_bind", "unavailable", "unavailable",
+    ]
+    assert [row["dam_mu"] for row in rows[:5]] == [0.0001, None, 0.0, None, None]
+    if variant == "partial":
+        assert body["available"] and body["shadow_price"] is None
+        assert body["daily_mu_rank"] == 1 and body["daily_mu_sum"] == 2.0
+        assert body["binding_hours"] == 1
+        assert [row["forecast_mu"] for row in rows[:4]] == [2.0, None, 0.0, None]
+        assert rows[0]["p_bind"] == 0.25 and rows[0]["mu_gbm"] == 8.0
+        assert rows[-1]["forecast_mu"] is None
+    elif variant == "legacy":
+        assert body["binding_hours"] == 24
+        assert all(row["forecast_mu"] == 2.0 for row in rows)
+        assert all(row["p_bind"] is row["mu_gbm"] is None for row in rows)
+    else:
+        assert body["basis"] == "nearest_past" and body["available"]
+        assert body["daily_mu_rank"] is body["daily_mu_sum"] is body["binding_hours"] is None
+        assert all(row["forecast_mu"] is None for row in rows)
 
 
 # ---- /map/constraints/ranked ---------------------------------------------
