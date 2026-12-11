@@ -1,25 +1,77 @@
-# 0229 - matrix-constraint-detail
+# 0229 - Matrix constraint detail
 
-Type: feat
-Branch: feat/0229-matrix-constraint-detail
+Type `feat` on branch `feat/0229-matrix-constraint-detail`.
 
 ## Goal
 
-* Make daily forecast stats, selected-hour forecast μ, and ERCOT DAM results
-  easy to distinguish in the Matrix constraint detail.
+Distinguish daily forecast statistics, selected-hour shadow prices, and ERCOT
+binding results. Align constraint and node details and keep lens settings independent.
 
-## Context
+## Implementation
 
-* The current “Binding hours” label counts hours with nonzero forecast μ. It can
-  show 24 even when ERCOT reports zero binding hours for the pair.
+### Forecast artifact and hourly API
 
-* The daily model produces hourly `p_bind`, and the served SF/μ artifact
-  currently contains expected μ and shift factors.
+- Save the model’s hourly binding probability (`p_bind`), expected μ if bound
+  (`mu_gbm`), and binding threshold as optional SF/μ artifact fields. Match by
+  exact UTC hour and constraint key. Forecast μ remains their product. Older
+  artifacts load without the optional fields, and the cache counts both arrays.
+- `/map/reach?hourly=true` requires a timestamp and returns the selected pair’s
+  23, 24, or 25 Central Time delivery intervals with forecast and DAM values,
+  run, horizon, and threshold. Serve the final artifact when present and the
+  preview otherwise within the active run. Older artifacts can supply structural
+  reach for missing days. Ordinary reach responses keep their existing shape.
+- Use raw ERCOT prices for **ERCOT Binding**. A zero price or an absent
+  constraint and contingency means **Did not bind** if ERCOT published prices
+  that hour. Show **DAM unavailable** when no prices were published or ERCOT
+  listed the pair without a price.
 
-## Reference examples
+### Constraint detail
 
-Forecast and DAM prices below are in $/MWh. The values were checked against
-`/map/reach` in the running local Compose stack and in production.
+- Put **Selected Hour** and **Daily / Structural** above **Hourly Shadow Price**.
+  Show zone and kV in the header. Count nonzero forecast μ against the full
+  Central Time day and use a dash when forecast error cannot be calculated.
+- Fetch the grid by constraint and Central Time delivery date. Open around the
+  selected hour or at HE 08 without a selected column. Distinguish the
+  repeated fall-back hour. Highlight hovered and selected columns separately,
+  and seek only to an exact UTC hour in the loaded slider window.
+- In **ERCOT Binding**, tint bound cells, leave nonbinding cells blank, and use a
+  dash for unavailable data. Show model rows only when saved values exist for
+  the day. The probability legend follows its row. The binding event uses the
+  stored threshold, which is $1/MWh for new v1 forecasts and zero in the
+  [v2 evaluation](0231-mu-v2/pending-0231a-evaluate-zero-binding-threshold.md).
+- Render each hourly row in `ConstraintHourRow.tsx`.
+- Show the no-forecast notice in place of the grid on completely missing days.
+  Keep the selected hour’s DAM result in the summary. Partial days retain the
+  full grid with gaps.
+- **Grid Reach** shows peak |SF| and Negative, Positive, and Zero counts. The
+  hourly response returns strictly signed members for the **SF < 0** and
+  **SF > 0** lists. The located count includes members with both coordinates.
+
+### Node detail and lens settings
+
+- Move zone and type to the header. Put market values under **Selected Hour**
+  and both μ attributions, SF coverage, and active forecast drivers under
+  **Constraint Attribution**. Show ESSP members for aggregate points. Use
+  standard text color and minus signs for negative values.
+- Match attribution by node, exact hour, run, and horizon. Forecast congestion
+  reads the published nodal result, and forecast μ attribution reconstructs it
+  from the saved artifact. Its tooltip ends with **This should match Forecast
+  Congestion.** The DAM tooltip explains why modeled SFs can differ from
+  realized congestion and why constraints without a published price contribute
+  zero. SF coverage divides DAM attribution by realized congestion.
+- Keep SF and Basis source choices independent and preserve legacy Basis links.
+  Detail always shows both attributions and uses forecast drivers.
+
+## Verification
+
+- 84 Map and forecast tests passed, including the local DB integration. One
+  opt-in slow test was skipped. Frontend build, lint, and type checks passed.
+- API and local browser checks covered legacy and synthetic model outputs,
+  exact-hour navigation, midnight and daylight saving transitions, missing
+  values, and zero SF counts. Route checks covered independent lens settings
+  and legacy Basis links.
+- Reference forecast and DAM prices below were verified through `/map/reach`.
+  Prices are in $/MWh. The two nonbinding hours have DAM coverage for other pairs.
 
 | Environment | Constraint pair | Matrix link (UTC) | Forecast μ | ERCOT DAM μ |
 | --- | --- | --- | ---: | ---: |
@@ -28,112 +80,19 @@ Forecast and DAM prices below are in $/MWh. The values were checked against
 | Production | `BRUNI_69_1\|DFOAVLO5` | [Dec. 7, 2026 07:00](https://ercotcongestion.com/matrix?tab=constraints&constraint=BRUNI_69_1%7CDFOAVLO5&t=2026-12-07T07Z&ws=2026-12-06T16Z&we=2026-12-09T16Z) | 121.01 | 164.23 |
 | Production | `BRUNI_69_1\|DFOAVLO5` | [Dec. 8, 2026 12:00](https://ercotcongestion.com/matrix?tab=constraints&constraint=BRUNI_69_1%7CDFOAVLO5&t=2026-12-08T12Z&ws=2026-12-06T16Z&we=2026-12-09T16Z) | 14.15 | Did not bind |
 
-Both nonbinding hours have reported DAM prices for other pairs. Use the two
-local links to check that daily stats stay fixed as the selected hour changes.
-The local saved forecast covers Aug. 12 00:00–23:00 UTC, so use the synthetic
-tests for full Central Time days and daylight saving transitions.
+Additional local checks:
 
-To see the probability calculation locally, run this synthetic example from the
-repo root with Compose running. It prints the binding probability, the shadow
-price if the constraint binds, and their product for each example hour.
+- [Grid Reach](http://localhost:5173/matrix?tab=constraints&constraint=FREER_LOBO1_1%7CDFOAVLO5&t=2026-06-30T12Z&ws=2026-06-29T18Z&we=2026-06-30T18Z) has 179 negative, 280 positive, and 652 zero SFs. Of 459 signed members, 456 are located.
+- [Missing day](http://localhost:5173/matrix?tab=constraints&constraint=6215__A%7CSECRDMT8&t=2026-06-29T17Z&ws=2026-06-29T05Z&we=2026-07-01T04Z) shows the no-forecast notice. [Partial day](http://localhost:5173/matrix?tab=constraints&constraint=6215__A%7CSECRDMT8&t=2026-07-01T00Z&ws=2026-06-29T05Z&we=2026-07-01T04Z) shows a missing selected-hour forecast and a settled DAM price of $0.401/MWh.
+- [LZ_SOUTH](http://localhost:5173/matrix?tab=nodes&sp=LZ_SOUTH&t=2026-06-30T17Z&ws=2026-06-29T18Z&we=2026-06-30T18Z) verifies both attributions. The local fixture’s published forecast ($1.33/MWh) disagrees with its saved attribution inputs ($4.60/MWh).
+
+For a synthetic model walkthrough, run:
 
 ```sh
 docker compose exec -T -e OMP_NUM_THREADS=1 -e OPENBLAS_NUM_THREADS=1 api \
   python -m compute.experiments.model_tutorial.walkthrough
 ```
 
-The walkthrough took 2.9 seconds in local Compose, including startup. It uses
-three synthetic constraints and reads no database.
-
-## Approach
-
-### Commit 1 — Save both model outputs
-
-* In `compute/jobs/daily_forecast.py`, save the classifier’s binding
-  probability (`p_bind`) and the regressor’s expected μ if bound
-  (`mu_gbm`, in $/MWh before probability weighting). Take both directly from
-  the model predictions and match them to the saved forecast by UTC hour
-  and constraint key. The existing forecast μ is their product.
-
-* Store both model outputs and the binding threshold as optional fields.
-  Include them when `forecast_day` builds the file and when
-  `persist_forecast` saves it through `persist_sf_mu_artifact`. Read them in
-  `load_sf_mu` and count both arrays toward cache memory. Keep existing
-  forecast values and run, date, and horizon keys. Older files load with the
-  two model outputs unavailable.
-
-### Commit 2 — Return hourly forecast and ERCOT results
-
-* Add an opt-in hourly series to `/map/reach` in `api/routes/map.py` and
-  `api/services/map/detail.py`, with matching Python and TypeScript types.
-  Require a valid timestamp for the series. Return the requested Central Time
-  day’s actual UTC intervals with forecast μ, binding probability, expected μ
-  if bound, DAM μ, and DAM status. Include the forecast’s run, horizon, and
-  binding threshold.
-  Match every value by exact UTC hour and return `null` for gaps. Use an
-  older artifact only for structural grid reach.
-
-* Use the raw DAM price to identify **Bound** so a nonzero price that rounds
-  to zero still counts. A priced DAM record for another pair at the exact
-  hour establishes coverage. Show **Did not bind** for an omitted pair or
-  an explicit zero in a covered hour, and **DAM unavailable** when coverage
-  is unknown. Preserve missing DAM prices as `null`.
-
-### Commit 3 — Redesign the constraint detail
-
-* In `web/src/components/matrix/read/ConstraintRead.tsx`, put rank, daily sum
-  of shadow prices, and **Hours with nonzero forecast μ** above the selected
-  constraint’s hourly grid. Count against the full Central Time day and
-  identify partial forecast coverage. Below the grid show **Forecast μ**,
-  **ERCOT DAM μ (settled)**, and **Forecast error** for the selected hour.
-  Show **Did not bind** as text and leave the error blank for a confirmed
-  nonbinding hour. Keep a visible **Bound** indicator for small prices.
-
-* Align the **ERCOT DAM** row and two optional model rows under hour-ending
-  columns. Show **Forecast binding probability** as a percentage with
-  shading and **Expected μ if bound** in $/MWh. Hide each model row when
-  none of its values are saved for the selected pair that day, and show a
-  dash for gaps in a visible row. Hide the probability legend with its row.
-  Use filled, hollow, and dashed DAM cells with accessible labels and a
-  legend. Describe the binding event shared by both model rows using the
-  stored threshold. New v1 forecasts use $1/MWh.
-  The same optional rows support the [updated model in plan
-  0231a](0231-mu-v2/pending-0231a-evaluate-zero-binding-threshold.md), which uses a zero threshold.
-  [Plan 0230](0230-scoreboard-active-forecast-run.md) keeps Scoreboard grades
-  on the active forecast run as candidate grades are staged.
-
-* Fetch the hourly grid once per constraint and `deliveryDateCT`. Use the
-  slider’s exact UTC timestamp to outline the selected column and read the
-  hour’s values. A cell click calls `setCurrentIndex` only for an exact hour
-  in the loaded slider window. Direct URLs outside saved coverage show
-  missing values. Render all 23, 24, or 25 Central Time delivery intervals
-  and distinguish the repeated fall-back hour.
-
-* Move **Peak |SF|** and the negative and positive member counts into the
-  **Grid reach** header. Show zone and kV under the constraint name and
-  contingency.
-
-## Scope control
-
-* Ship the Matrix UI with the API against the active run. Prefer final over
-  preview within that run and keep all forecast values in the detail on the
-  same run and horizon. [Plan 0231a](0231-mu-v2/pending-0231a-evaluate-zero-binding-threshold.md)
-  evaluates v2. [Pending 0231d](0231-mu-v2/pending-0231d-v2-backfill-and-rollout.md) covers any production
-  backfill.
-
-## Acceptance
-
-* [ ] Verify old and new forecast files round-trip with the expected
-      availability of both model outputs. Existing forecast μ, shift
-      factors, and nodal forecasts stay the same.
-* [ ] Run the Map API tests. Check the opt-in hourly series on a complete
-      day, a partial day, and a day with missing data. Check all three DAM
-      states, including a small nonzero price. Ordinary reach calls keep
-      their existing response.
-* [ ] Check the local and production examples. Daily statistics stay fixed
-      as the selected hour moves within a day and update at Central Time
-      midnight. Verify nonbinding text, missing-value display, and the grid
-      reach header and constraint metadata.
-* [ ] Check legacy and new v1 files, plus a v2-shaped test file. Verify
-      visibility and values for both model rows, the threshold label, exact
-      slider clicks, out-of-coverage URLs, and daylight saving transition days.
+[Plan 0230](0230-scoreboard-active-forecast-run.md) covers Scoreboard run
+selection. [Plan 0231d](0231-mu-v2/pending-0231d-v2-backfill-and-rollout.md)
+covers production backfill and rollout.
