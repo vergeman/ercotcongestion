@@ -158,6 +158,23 @@ export interface ReachSp {
   load_zone: string | null;
 }
 
+export interface ConstraintReachHour {
+  ts: string;
+  forecast_mu: number | null;
+  p_bind: number | null;
+  mu_gbm: number | null;
+  dam_mu: number | null;
+  dam_status: "bound" | "did_not_bind" | "unavailable";
+}
+
+export interface ConstraintReachDay {
+  delivery_date: string;
+  run_id: string;
+  horizon: number | null;
+  binding_threshold: number | null;
+  hours: ConstraintReachHour[];
+}
+
 // Settlement points affected by a selected constraint.
 export interface ConstraintReach {
   constraint_key: string;
@@ -179,6 +196,7 @@ export interface ConstraintReach {
   daily_mu_sum: number | null;
   negative_members: number | null;
   positive_members: number | null;
+  zero_members?: number | null;
   available: boolean;
   // `artifact_missing` means no daily artifact; `constraint_not_in_artifact`
   // means the day's fit does not contain this constraint.
@@ -188,6 +206,7 @@ export interface ConstraintReach {
   // True when the response is limited to the requested top k.
   truncated: boolean;
   sps: ReachSp[];
+  hourly?: ConstraintReachDay;
 }
 
 // A constraint marker in the map overview.

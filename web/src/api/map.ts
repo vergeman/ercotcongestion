@@ -15,6 +15,7 @@ export interface MapReachOptions {
   absFloor?: number;
   t?: Date;
   full?: boolean;
+  hourly?: boolean;
   signal?: AbortSignal;
 }
 
@@ -63,13 +64,14 @@ export function fetchMapReach(
   constraint: string,
   options: MapReachOptions = {}
 ): Promise<ConstraintReach | null> {
-  const { k = 15, minFrac, absFloor, full, t, signal } = options;
+  const { k = 15, minFrac, absFloor, full, hourly, t, signal } = options;
   const query = new URLSearchParams({ constraint });
   if (full) query.set("full", "true");
   else query.set("k", String(k));
   if (minFrac != null) query.set("min_frac", String(minFrac));
   if (absFloor != null) query.set("abs_floor", String(absFloor));
   if (t) query.set("t", t.toISOString());
+  if (hourly) query.set("hourly", "true");
   if (signal) return requestJson("/map/reach", { query, signal });
   return reachResponses.load(query.toString(), (cacheSignal) =>
     requestJson("/map/reach", { query, signal: cacheSignal })
