@@ -169,7 +169,8 @@ export function NodeRead({
                 />
               </>
             }
-            structural={
+            secondaryTitle="Daily / structural"
+            secondary={
               <>
                 <Fact
                   label="Zone"

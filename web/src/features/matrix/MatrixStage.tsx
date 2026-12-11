@@ -21,7 +21,7 @@ import { MATRIX_COPY } from "./copy";
 import type { useMatrixBasis } from "./useMatrixBasis";
 
 interface Props {
-  frame: MatrixFrame;
+  frame: MatrixFrame | null;
   loading: boolean;
   state: MatrixRouteState;
   update: (patch: Partial<MatrixRouteState>) => void;
@@ -72,9 +72,9 @@ export default function MatrixStage({
       : state.selection?.kind === "node"
       ? { kind: "settlementPoint", settlementPoint: state.selection.point }
       : null;
-  const damUnmatchedRows = frame.rows.filter(
+  const damUnmatchedRows = frame?.rows.filter(
     (row) => row.ercot_dam_mu == null
-  ).length;
+  ).length ?? 0;
   return (
     <section className="matrix-workspace__stage" aria-busy={loading}>
       <header className="matrix-workspace__stage-header">
@@ -176,7 +176,7 @@ export default function MatrixStage({
           </div>
         )}
         {state.lens === "read" && <MatrixReachLegend />}
-        {state.lens === "sf" && (
+        {state.lens === "sf" && frame && (
           <MatrixLegend
             mode={valueMode}
             maxAbs={
@@ -193,15 +193,15 @@ export default function MatrixStage({
             selection={selection}
             timestamp={timestamp}
             val={state.val}
-            deliveryDate={frame.delivery_date}
-            damStatus={frame.dam_status}
+            deliveryDate={frame?.delivery_date ?? null}
+            damStatus={frame?.dam_status ?? null}
             constraintRow={selectedConstraint}
             nodeMeta={selectedNode}
             routeSearch={routeSearch}
           />
         </div>
       )}
-      {state.lens === "sf" && (
+      {state.lens === "sf" && frame && (
         <>
           <div className="matrix-workspace__meta">
             <span>{MATRIX_COPY.run(frame.run_id)}</span>

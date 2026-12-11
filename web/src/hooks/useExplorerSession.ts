@@ -17,6 +17,7 @@ import {
 import type { CuratedEvent } from "../lib/events";
 import type { SparkPoint } from "../components/playback/TimelineSparkline";
 import { validateExplorerWindow } from "../lib/explorerWindow";
+import { snapToFrames } from "./useTimeCursor";
 
 export type ConnectionState = "ok" | "error" | "loading";
 
@@ -24,6 +25,7 @@ export type ConnectionState = "ok" | "error" | "loading";
 export function useExplorerSession(opts?: {
   initialCursor?: Date | null;
   initialWindow?: { start: Date; end: Date } | null;
+  keepExactCursor?: boolean;
 }) {
   const [timestamps, setTimestamps] = useState<Date[]>([]);
   const [currentIndex, setCurrentIndex] = useState(0);
@@ -34,7 +36,9 @@ export function useExplorerSession(opts?: {
   const [activeEventId, setActiveEventId] = useState<string | null>(null);
   const [forecastRunId, setForecastRunId] = useState<string | null>(null);
 
-  const loadWindow = useCallback(async (start?: Date, end?: Date, cursorTs?: Date) => {
+  const loadWindow = useCallback(async (
+    start?: Date, end?: Date, cursorTs?: Date, requireExactCursor = false,
+  ) => {
     setLoading(true);
     setConnectionState("loading");
     try {
@@ -73,9 +77,12 @@ export function useExplorerSession(opts?: {
       }));
       if (cursorTs) {
         const target = cursorTs.getTime();
-        const closest = nextTimestamps.reduce((best, timestamp, index) =>
-          Math.abs(timestamp.getTime() - target) < Math.abs(nextTimestamps[best].getTime() - target) ? index : best, 0);
-        setCurrentIndex(closest);
+        // Ordinary loads snap to the nearest frame. Matrix detail deep links
+        // can keep an unsaved hour by leaving the slider index at -1.
+        const index = requireExactCursor
+          ? nextTimestamps.findIndex((timestamp) => timestamp.getTime() === target)
+          : snapToFrames(cursorTs, nextTimestamps);
+        setCurrentIndex(index);
       } else {
         setCurrentIndex(0);
       }
@@ -112,6 +119,7 @@ export function useExplorerSession(opts?: {
   // Runs once — loadWindow is stable and the coordinate is read at mount.
   const initialCursor = opts?.initialCursor ?? null;
   const initialWindow = opts?.initialWindow ?? null;
+  const keepExactCursor = opts?.keepExactCursor ?? false;
   useEffect(() => {
     const timer = window.setTimeout(() => {
       if (initialWindow && validateExplorerWindow(initialWindow.start, initialWindow.end)) {
@@ -124,13 +132,14 @@ export function useExplorerSession(opts?: {
         initialCursor.getTime() >= initialWindow.start.getTime() &&
         initialCursor.getTime() <= initialWindow.end.getTime();
       if (initialWindow && (inWindow || !initialCursor)) {
-        void loadWindow(initialWindow.start, initialWindow.end, initialCursor ?? undefined);
+        void loadWindow(initialWindow.start, initialWindow.end, initialCursor ?? undefined, keepExactCursor);
       } else if (initialCursor) {
         const pad = 24 * 60 * 60 * 1000; // ±1 day so the day and its neighbors load
         void loadWindow(
           new Date(initialCursor.getTime() - pad),
           new Date(initialCursor.getTime() + pad),
-          initialCursor
+          initialCursor,
+          keepExactCursor,
         );
       } else {
         void loadWindow(undefined, undefined, new Date());
