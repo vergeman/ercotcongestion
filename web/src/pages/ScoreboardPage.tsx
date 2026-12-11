@@ -1,4 +1,6 @@
 import { useMemo, useState } from "react";
+import { useTimeCursor } from "../hooks/useTimeCursor";
+import { deliveryDateCT } from "../lib/time";
 import HeaderNav from "../components/layout/HeaderNav";
 import HeaderStatus from "../components/layout/HeaderStatus";
 import Tooltip from "../components/ui/Tooltip";
@@ -13,6 +15,7 @@ import { Glossary } from "../features/scoreboard/Glossary";
 import "../features/scoreboard/scoreboard.css";
 
 export default function ScoreboardPage() {
+  const { t } = useTimeCursor();
   const [previewSelected, setPreviewSelected] = useState(false);
   const [controls, dispatchControls] = useScoreboardControls();
   const {
@@ -24,6 +27,10 @@ export default function ScoreboardPage() {
   const grade = previewSelected ? preview?.daily : daily;
   const splits = previewSelected ? preview?.splits : weekly?.splits;
   const servedDailyPoints = previewSelected ? preview?.served_daily_points : history?.served_daily_points;
+  const deliveryDate = t ? deliveryDateCT(t) : null;
+  const initialDate = servedDailyPoints?.some((point) => point.delivery_date === deliveryDate)
+    ? deliveryDate
+    : null;
   const previewWeeklyPoints = useMemo(() => {
     if (!weekly || !preview) return undefined;
     const suppressed = new Set(
@@ -78,9 +85,10 @@ export default function ScoreboardPage() {
               </div>
               {weeklyPoints && servedDailyPoints ? (
                 <SeriesChart
-                  key={horizon}
+                  key={`${horizon}:${initialDate ?? ""}`}
                   weeklyPoints={weeklyPoints}
                   servedDailyPoints={servedDailyPoints}
+                  initialDate={initialDate}
                   metric={controls.metric}
                   cutover={weekly.rtc_b_cutover}
                 />

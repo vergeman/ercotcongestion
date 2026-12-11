@@ -214,21 +214,17 @@ def _build_splits(rows: list[dict]) -> list[WeeklySplit]:
 
 
 def _read_daily_rows(cur) -> tuple[str | None, dict[int, list[dict]]]:
-    # Anchor both horizons to the latest Final run in the same query snapshot.
     cur.execute(
         """
         SELECT run_id, horizon, delivery_date, source, rank_spearman, sign_agree,
                topdecile_hit, sf_coverage, model_coverage, n_hours, n_nodes
         FROM scoreboard_daily
         WHERE horizon IN (%s, %s) AND run_id = (
-            SELECT run_id FROM scoreboard_daily
-            WHERE horizon = %s
-            ORDER BY delivery_date DESC, run_id
-            LIMIT 1
+            SELECT run_id FROM forecast_current WHERE layer = 'ercot'
         )
         ORDER BY delivery_date, source
         """,
-        (FINAL_HORIZON, PREVIEW_HORIZON, FINAL_HORIZON),
+        (FINAL_HORIZON, PREVIEW_HORIZON),
     )
     rows = cur.fetchall()
     by_horizon = {FINAL_HORIZON: [], PREVIEW_HORIZON: []}

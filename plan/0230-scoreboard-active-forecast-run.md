@@ -12,11 +12,12 @@ Depends on: [0228 navigation parameters](0228-preserve-navigation-parameters.md)
 
 ## Context
 
-* The Scoreboard currently picks the run with the latest final grade. Staged
-  candidate grades can change the public Scoreboard while Map and Matrix
-  still show v1. Read the same active-run setting as Map and Matrix so the
-  Scoreboard follows whichever run is active. This can ship while v1 is the
-  only active model.
+* The Scoreboard currently uses the `run_id` with the latest Final grade for
+  both daily horizons. Map and Matrix use the `run_id` selected by the
+  `forecast_current` pointer for the `ercot` layer. These can differ: staging
+  a newer Final grade for a candidate run can switch the public Scoreboard
+  while Map and Matrix still show v1. Have the Scoreboard read the same
+  pointer for daily grades. This can ship while v1 is the only active model.
 
 ## Approach
 
@@ -54,14 +55,14 @@ Depends on: [0228 navigation parameters](0228-preserve-navigation-parameters.md)
 
 ## Acceptance
 
-* [ ] With v1 active, stage newer candidate grades locally and confirm both
+* [x] With v1 active, stage newer candidate grades locally and confirm both
       horizons still show v1 grades.
-* [ ] Switch the local active pointer and confirm both horizons read only
+* [x] Switch the local active pointer and confirm both horizons read only
       the selected run. Check a missing horizon and an active run with no
       grades. Weekly backtest history keeps its own provenance.
-* [ ] Run the Scoreboard API tests and verify the final and preview views
+* [x] Run the Scoreboard API tests and verify the final and preview views
       in the browser.
-* [ ] Open Scoreboard from an older scored hour whose UTC date differs from
+* [x] Open Scoreboard from an older scored hour whose UTC date differs from
       its Central Time delivery date. Verify the chart exposes the exact day's
       marker and tooltip, and check the result when switching horizons.
       Check a date with no daily grade and a bare Scoreboard URL.
