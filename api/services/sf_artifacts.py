@@ -68,6 +68,8 @@ def _artifact_size_bytes(artifact: SfMuArtifact) -> int:
     return int(
         artifact.SF.to_numpy().nbytes
         + artifact.E_mu.to_numpy().nbytes
+        + sum(frame.to_numpy().nbytes for frame in (artifact.p_bind, artifact.mu_gbm)
+              if frame is not None)
         + artifact.SF.index.memory_usage(deep=True)
         + artifact.SF.columns.memory_usage(deep=True)
         + artifact.E_mu.index.memory_usage(deep=True)

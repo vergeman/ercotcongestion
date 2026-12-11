@@ -30,7 +30,7 @@ from compute.forecast_store import (
 )
 from compute.jobs.forecast_history import load_artifact, persist_rollup
 from compute.jobs.materialize_brief_snapshot import materialize_day as materialize_brief_snapshot
-from compute.mu_forecast.panel.build import build_panel
+from compute.mu_forecast.panel.build import BIND_DEADBAND, build_panel
 from compute.time import ERCOT_TZ, ct_day_bounds, normalize_ct_day
 from compute.mu_forecast.model.runner import (
     DEFAULT_TRAIN_DAYS,
@@ -87,6 +87,9 @@ class ForecastResult:
     map_run_id: str = ""          # weekly SF map projected through (run-log provenance)
     sf_window_start: pd.Timestamp | None = None
     sf_window_end: date | None = None   # its window close — pins the SF vintage used
+    p_bind: pd.DataFrame | None = None
+    mu_gbm: pd.DataFrame | None = None
+    binding_threshold: float | None = None
 
 
 def _as_ct_day(D) -> pd.Timestamp:
@@ -280,14 +283,18 @@ def forecast_day(
             f"degenerate all-zero forecast for {D.date()} — the mu head produced no "
             f"non-zero congestion (flat panel). Refusing to publish (spec §8).")
 
-    sf_mu = build_sf_mu_artifact(SF, E_mu)
+    # Keep missing model predictions distinct from the zeros used in projection.
+    outputs = wp.pivot(index="interval_ts", columns="key", values=["p_bind", "mu_gbm"])
+    model_fields = dict(p_bind=outputs["p_bind"], mu_gbm=outputs["mu_gbm"],
+                        binding_threshold=BIND_DEADBAND)
+    sf_mu = build_sf_mu_artifact(SF, E_mu, **model_fields)
     return ForecastResult(
         run_id=run_id, delivery_date=D.date(), panel=panel_out,
         SF=SF, E_mu=E_mu, sf_mu=sf_mu, horizon=horizon,
         novelty=novelty, novel_keys=novel_keys,
         n_scored_keys=int(wp["key"].nunique()) if len(wp) else 0,
         map_run_id=map_run_id, sf_window_start=sf_window_start,
-        sf_window_end=sf_window_end)
+        sf_window_end=sf_window_end, **model_fields)
 
 
 def _write_nodal_npz(result: ForecastResult, path: str) -> None:
@@ -340,7 +347,9 @@ def persist_forecast(conn, result: ForecastResult, *,
                                              result.sf_window_end)
         persist_sf_mu_artifact(conn, result.SF, result.E_mu,
                                run_id=run_id, delivery_date=D, horizon=horizon,
-                               sf_provenance=provenance)
+                               sf_provenance=provenance, p_bind=result.p_bind,
+                               mu_gbm=result.mu_gbm,
+                               binding_threshold=result.binding_threshold)
         upsert_pointer(conn, layer, run_id)               # pointer LAST, before commit
         conn.commit()                                     # the atomic flip
     finally:

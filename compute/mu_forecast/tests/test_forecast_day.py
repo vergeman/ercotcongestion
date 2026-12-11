@@ -167,6 +167,26 @@ def test_score_block_is_exactly_Ds_ct_day(monkeypatch):
     assert seen["prop_end"] == block_end
 
 
+def test_model_outputs_round_trip_without_changing_projection(monkeypatch):
+    _install_fakes(monkeypatch)
+    predict = fd.predict_day
+    monkeypatch.setattr(fd, "predict_day",
+                        lambda *a, **kw: predict(*a, **kw).iloc[1:].iloc[::-1])
+    result = forecast_day(None, D, run_id="t")
+    old = load_sf_mu(build_sf_mu_artifact(result.SF, result.E_mu))
+    new = load_sf_mu(result.sf_mu)
+
+    assert old.p_bind is old.mu_gbm is old.binding_threshold is None
+    assert new.binding_threshold == 1.0
+    assert pd.isna(new.p_bind.iloc[0, 0])
+    assert pd.isna(new.mu_gbm.iloc[0, 0])
+    assert (new.p_bind.iloc[1:, 0] == 0.5).all()
+    assert (new.mu_gbm.iloc[1:, 0] == 10.0).all()
+    pd.testing.assert_frame_equal(new.E_mu, old.E_mu)
+    pd.testing.assert_frame_equal(new.SF, old.SF)
+    np.testing.assert_array_equal(result.panel.point, 3.0)
+
+
 @pytest.mark.parametrize("day, hours", [("2026-03-08", 23),    # spring forward
                                         ("2026-11-01", 25)])   # fall back
 def test_score_block_is_dst_aware(monkeypatch, day, hours):
@@ -603,6 +623,9 @@ def test_horizon_tracks_coexist_and_final_never_clobbers_preview(pg):
 def test_sf_blob_round_trips_from_db(pg):
     conn, run_id, layer = pg
     res = _synthetic_result(run_id)
+    res.p_bind = res.E_mu
+    res.mu_gbm = res.E_mu * 2
+    res.binding_threshold = 0.0
     persist_forecast(conn, res, layer=layer)
     with conn.cursor() as cur:
         cur.execute("SELECT sf_npz FROM forecast_sf_artifact WHERE run_id=%s",
@@ -611,6 +634,9 @@ def test_sf_blob_round_trips_from_db(pg):
     art = load_sf_mu(blob)
     np.testing.assert_allclose(art.SF.to_numpy(), res.SF.to_numpy(), rtol=1e-6)
     assert list(art.SF.index) == list(res.SF.index)
+    np.testing.assert_array_equal(art.p_bind, res.p_bind)
+    np.testing.assert_array_equal(art.mu_gbm, res.mu_gbm)
+    assert art.binding_threshold == 0.0
 
 
 # ----------------------------------------------------------------------------

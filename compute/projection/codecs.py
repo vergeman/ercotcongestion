@@ -97,6 +97,9 @@ class SfMuArtifact:
     """A day's SF matrix and expected μ values on the same constraint vocabulary."""
     SF: pd.DataFrame
     E_mu: pd.DataFrame
+    p_bind: pd.DataFrame | None = None
+    mu_gbm: pd.DataFrame | None = None
+    binding_threshold: float | None = None
 
 
 @dataclass(frozen=True)
@@ -139,14 +142,27 @@ def load_sf_window_artifact(src) -> SfWindowArtifact:
     return SfWindowArtifact(pd.DataFrame(values, index=keys, columns=sps))
 
 
-def build_sf_mu_artifact(SF: pd.DataFrame, E_mu: pd.DataFrame) -> bytes:
+def build_sf_mu_artifact(
+    SF: pd.DataFrame, E_mu: pd.DataFrame, *,
+    p_bind: pd.DataFrame | None = None,
+    mu_gbm: pd.DataFrame | None = None,
+    binding_threshold: float | None = None,
+) -> bytes:
     """Serialize the day's SF and expected μ matrices to an NPZ blob."""
     E = E_mu.reindex(columns=SF.index)
+    outputs = {
+        name: frame.reindex(index=E.index, columns=E.columns).to_numpy(np.float32)
+        for name, frame in (("p_bind", p_bind), ("mu_gbm", mu_gbm))
+        if frame is not None
+    }
+    if binding_threshold is not None:
+        outputs["binding_threshold"] = np.asarray(binding_threshold, dtype=np.float64)
     buf = io.BytesIO()
     np.savez_compressed(
         buf, key_vocab=np.asarray(SF.index, dtype=object).astype("U"),
         sp_vocab=np.asarray(SF.columns, dtype=object).astype("U"),
-        sf=SF.to_numpy(np.float32), ts=_epoch_us(E.index), e_mu=E.to_numpy(np.float32))
+        sf=SF.to_numpy(np.float32), ts=_epoch_us(E.index), e_mu=E.to_numpy(np.float32),
+        **outputs)
     return buf.getvalue()
 
 
@@ -158,13 +174,22 @@ def save_sf_mu(path: str, SF: pd.DataFrame, E_mu: pd.DataFrame) -> None:
 
 def load_sf_mu(src) -> SfMuArtifact:
     """Decode an SF-and-μ artifact from a path or bytes."""
-    z = np.load(io.BytesIO(src) if isinstance(src, (bytes, bytearray)) else src,
-                allow_pickle=False)
-    keys = z["key_vocab"]
-    return SfMuArtifact(
-        SF=pd.DataFrame(z["sf"], index=keys, columns=z["sp_vocab"]),
-        E_mu=pd.DataFrame(z["e_mu"], index=pd.to_datetime(z["ts"], unit="us", utc=True),
-                          columns=keys))
+    source = io.BytesIO(src) if isinstance(src, (bytes, bytearray, memoryview)) else src
+    with np.load(source, allow_pickle=False) as z:
+        keys = z["key_vocab"]
+        hours = pd.to_datetime(z["ts"], unit="us", utc=True)
+
+        def hourly(name: str) -> pd.DataFrame:
+            return pd.DataFrame(z[name], index=hours, columns=keys)
+
+        return SfMuArtifact(
+            SF=pd.DataFrame(z["sf"], index=keys, columns=z["sp_vocab"]),
+            E_mu=hourly("e_mu"),
+            p_bind=hourly("p_bind") if "p_bind" in z else None,
+            mu_gbm=hourly("mu_gbm") if "mu_gbm" in z else None,
+            binding_threshold=float(z["binding_threshold"].item())
+            if "binding_threshold" in z else None,
+        )
 
 
 DRIVERS_K = 10
