@@ -109,7 +109,9 @@ export default function MatrixReadDetail({
         .mrd__map .bfm__frame { flex: 1; min-height: 0; margin-top: 0; }
         .mrd__map .bfm__svg { height: 100%; }
         .mrd__head { margin-bottom: 12px; }
+        .mrd__heading { display: flex; align-items: baseline; flex-wrap: wrap; gap: 2px 12px; }
         .mrd__title { margin: 2px 0 0; font-family: var(--font-mono); font-size: var(--fs-xl); line-height: 1.2; overflow-wrap: anywhere; }
+        .mrd__meta { margin-inline-start: auto; color: var(--text-secondary); font-size: var(--fs-label); white-space: nowrap; }
         .mrd__eyebrow { color: var(--text-secondary); font: 600 var(--fs-xs) var(--font-label); letter-spacing: var(--track-label); text-transform: uppercase; }
         .mrd__contingency { color: var(--text-muted); font-weight: 400; }
         .mrd-section-title { display: block; margin-bottom: 8px; color: var(--text-secondary); font: 600 var(--fs-md) var(--font-label); letter-spacing: var(--track-label); text-transform: uppercase; }
@@ -118,10 +120,12 @@ export default function MatrixReadDetail({
            columns, while numeric values can right-align without drifting to
            the far side of the Detail pane. */
         .mrd-kv { display: grid; width: 100%; margin: 0 0 4px; }
-        .mrd-summary { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; margin-bottom: 4px; }
+        .mrd-summary { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr)); gap: 20px; margin-bottom: 4px; }
         .mrd-summary__section { min-width: 0; }
         .mrd-summary .mrd-section-title { padding-bottom: 8px; border-bottom: 1px solid var(--border); }
         .mrd-summary .mrd-kv .kv__row { grid-template-columns: minmax(0, 1fr) 112px; gap: 10px; }
+        .mrd-summary__section--hourly .mrd-kv .kv__row { grid-template-columns: minmax(0, 1fr) max-content; }
+        .mrd-summary__section--hourly .kv__value { white-space: nowrap; text-align: right; }
         @media (max-width: 760px) {
           .mrd { grid-template-columns: 1fr; height: auto; }
           .mrd__main { overflow-y: visible; padding-right: 2px; }
@@ -135,11 +139,10 @@ export default function MatrixReadDetail({
         .mrd-kv .kv__row { display: grid; grid-template-columns: minmax(0, var(--mrd-fact-label)) var(--mrd-fact-value) minmax(0, 1fr); gap: 14px; }
         @media (max-width: 440px) { .mrd-kv .kv__row { grid-template-columns: minmax(0, 1fr) minmax(120px, 150px); } }
         .mrd-notice, .mrd-loading { margin-top: 14px; padding: 8px 10px; border: 1px solid var(--border); background: var(--accent-dim); color: var(--text-secondary); font-size: var(--fs-label); }
-        .mrd-reach, .mrd-drivers { margin-top: 22px; padding-top: 22px; border-top: 1px solid var(--border); }
+        .mrd-hourly, .mrd-reach, .mrd-drivers { margin-top: 22px; padding-top: 22px; border-top: 1px solid var(--border); }
         .mrd-reach__dipole { width: 100%; margin: 8px 0 10px; }
         .mrd-lobes { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
         .mrd-lobe h4 { margin: 0 0 6px; font-size: var(--fs-label); color: var(--text-secondary); font-weight: 600; }
-        .mrd-lobe h4 em { font-style: normal; color: var(--text-muted); }
         .mrd-lobe__tail { margin-top: 4px; }
         .mrd-lobe__tail summary { color: var(--accent); cursor: pointer; font-size: var(--fs-micro); padding: 4px 2px; }
         .mrd-drv { width: 100%; border-collapse: collapse; font-size: var(--fs-label); }

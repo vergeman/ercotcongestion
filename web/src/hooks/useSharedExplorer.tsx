@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, type ReactNode } from "react";
-import { Outlet } from "react-router-dom";
+import { Outlet, useLocation } from "react-router-dom";
 import { useExplorerSession } from "./useExplorerSession";
 import { useTimeCursor, snapToFrames } from "./useTimeCursor";
 import { ExplorerContext } from "./sharedExplorerContext";
@@ -9,8 +9,13 @@ import { ExplorerContext } from "./sharedExplorerContext";
 // cursor — data survives across pages.
 export function ExplorerProvider({ children }: { children: ReactNode }) {
   const cursor = useTimeCursor();
+  const { pathname, search } = useLocation();
+  const params = new URLSearchParams(search);
+  const keepExactCursor = pathname === "/matrix" &&
+    Boolean(params.get("constraint")) && params.get("lens") !== "sf";
   const session = useExplorerSession({
     initialCursor: cursor.t,
+    keepExactCursor,
     initialWindow:
       cursor.ws && cursor.we ? { start: cursor.ws, end: cursor.we } : null,
   });
@@ -31,6 +36,8 @@ export function ExplorerProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (!timestamps.length) return;
     const t = timestamps[currentIndex];
+    // An unloaded Matrix deep link stays at its requested hour until the user seeks.
+    if (!t) return;
     const ws = timestamps[0];
     const we = timestamps[timestamps.length - 1];
     const c = cursorRef.current;
@@ -47,10 +54,12 @@ export function ExplorerProvider({ children }: { children: ReactNode }) {
   const tKey = cursor.t ? cursor.t.getTime() : null;
   useEffect(() => {
     if (!timestamps.length || tKey == null) return;
-    const i = snapToFrames(new Date(tKey), timestamps);
-    if (i >= 0 && i !== currentIndex) setCurrentIndex(i);
+    const i = keepExactCursor
+      ? timestamps.findIndex((frame) => frame.getTime() === tKey)
+      : snapToFrames(new Date(tKey), timestamps);
+    if (i !== currentIndex) setCurrentIndex(i);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [tKey, timestamps]);
+  }, [keepExactCursor, tKey, timestamps]);
 
   const value = useMemo(() => ({ session, cursor }), [session, cursor]);
   return (

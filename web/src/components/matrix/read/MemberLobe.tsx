@@ -21,18 +21,16 @@ function MemberRow({ sp }: { sp: ReachSp }) {
   );
 }
 
-// One end of a constraint's reach — its located member nodes. The first
+// One end of a constraint's reach. The first
 // LOBE_VISIBLE show; the rest fold into a disclosure.
 export function MemberLobe({ title, members }: { title: string; members: ReachSp[] }) {
   const visible = members.slice(0, LOBE_VISIBLE);
   const rest = members.slice(LOBE_VISIBLE);
   return (
     <div className="mrd-lobe">
-      <h4>
-        {title} <em>{members.length}</em>
-      </h4>
+      <h4>{title}</h4>
       {visible.length === 0 ? (
-        <div className="cr-mem-msg">none located</div>
+        <div className="cr-mem-msg">No members</div>
       ) : (
         <ul className="cr-mem" role="list">
           {visible.map((sp) => (
@@ -42,7 +40,7 @@ export function MemberLobe({ title, members }: { title: string; members: ReachSp
       )}
       {rest.length > 0 && (
         <details className="mrd-lobe__tail">
-          <summary>{rest.length} more</summary>
+          <summary>Show more</summary>
           <ul className="cr-mem" role="list">
             {rest.map((sp) => (
               <MemberRow key={sp.settlement_point} sp={sp} />

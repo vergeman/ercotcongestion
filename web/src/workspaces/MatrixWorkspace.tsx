@@ -141,6 +141,9 @@ export default function MatrixWorkspace({
   const usable = Boolean(
     frame?.available && frame.rows.length && frame.columns.length
   );
+  const showConstraintDetail = Boolean(
+    timestamp && state.lens === "read" && state.selection?.kind === "constraint"
+  );
   const togglePin = (value: string, kind: "constraint" | "sp") => {
     const key =
       kind === "constraint" ? "pinnedConstraints" : "pinnedSettlementPoints";
@@ -198,7 +201,7 @@ export default function MatrixWorkspace({
             : MATRIX_COPY.waitingForPlayback}
         </p>
       </div>
-      {loading && !frame && !error && (
+      {loading && !frame && !error && !showConstraintDetail && (
         <div className="matrix-workspace__loading" role="status">
           {MATRIX_COPY.loadingFrame}
         </div>
@@ -212,7 +215,7 @@ export default function MatrixWorkspace({
           </button>
         </section>
       )}
-      {!error && frame && !frame.available && (
+      {!error && frame && !frame.available && !showConstraintDetail && (
         <section className="matrix-workspace__state" role="status">
           <h2>{MATRIX_COPY.unavailableTitle}</h2>
           <p>
@@ -222,13 +225,13 @@ export default function MatrixWorkspace({
           </p>
         </section>
       )}
-      {!error && frame?.available && !usable && (
+      {!error && frame?.available && !usable && !showConstraintDetail && (
         <section className="matrix-workspace__state" role="status">
           <h2>{MATRIX_COPY.emptyTitle}</h2>
           <p>{MATRIX_COPY.emptyDescription}</p>
         </section>
       )}
-      {!error && usable && frame && (
+      {((!error && usable) || showConstraintDetail) && (
         <div className="matrix-workspace__body">
           <MatrixSidebar
             tab={state.tab}

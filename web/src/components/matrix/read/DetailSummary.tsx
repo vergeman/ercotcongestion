@@ -1,26 +1,26 @@
 import type { ReactNode } from "react";
 
-// Two evidence sections side by side: the selected hour and the daily /
-// structural facts. Each side takes a set of <Fact> rows as children.
 export function DetailSummary({
   hourly,
-  structural,
+  secondaryTitle,
+  secondary,
 }: {
   hourly: ReactNode;
-  structural: ReactNode;
+  secondaryTitle: string;
+  secondary: ReactNode;
 }) {
   return (
     <div className="mrd-summary">
-      <section className="mrd-summary__section" aria-label="Selected hour">
+      <section className="mrd-summary__section mrd-summary__section--hourly" aria-label="Selected hour">
         <span className="mrd-section-title">Selected hour</span>
         <div className="mrd-kv">{hourly}</div>
       </section>
       <section
         className="mrd-summary__section"
-        aria-label="Daily and structural evidence"
+        aria-label={secondaryTitle}
       >
-        <span className="mrd-section-title">Daily / structural</span>
-        <div className="mrd-kv">{structural}</div>
+        <span className="mrd-section-title">{secondaryTitle}</span>
+        <div className="mrd-kv">{secondary}</div>
       </section>
     </div>
   );

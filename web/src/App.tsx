@@ -72,7 +72,7 @@ export function ExplorerApp() {
             connectionState={connectionState}
           />
           <MatrixWorkspace
-            timestamp={timestamps[currentIndex] ?? null}
+            timestamp={timestamps[currentIndex] ?? cursor.t}
             routeSearch={location.search}
             onSelectionRouteChange={writeMatrixSearch}
           />

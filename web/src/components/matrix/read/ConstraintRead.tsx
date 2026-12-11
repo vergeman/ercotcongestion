@@ -1,21 +1,18 @@
-import { useMemo } from "react";
+import { useEffect, useMemo, useState } from "react";
 import type {
   AnalysisConstraintRow,
   ConstraintReach,
 } from "../../../api/types";
-import {
-  SignSplit,
-} from "../../panels/ConstraintReach";
-import {
-  dipoleCounts,
-  REACH_K,
-  useFullConstraintReach,
-} from "../../panels/constraintReachData";
-import { REACH_THRESHOLD_OPTS } from "../../../api/client";
+import { SignSplit } from "../../panels/ConstraintReach";
+import { REACH_K } from "../../panels/constraintReachData";
+import { fetchMapReach, REACH_THRESHOLD_OPTS } from "../../../api/client";
 import MiniMap from "../../map/MiniMap";
 import { mapLinkTo } from "../../../lib/mapLinks";
 import { constraintName, marketValue, usd, zoneLabel } from "../../../lib/format";
 import { Fact } from "../../detail/Fact";
+import { ConstraintHours, DamResult } from "./ConstraintHours";
+import { useSharedExplorer } from "../../../hooks/sharedExplorerContext";
+import { ctInputToUtc, deliveryDateCT, formatCT } from "../../../lib/time";
 import { DetailSummary } from "./DetailSummary";
 import { MemberLobe } from "./MemberLobe";
 
@@ -44,11 +41,41 @@ export function ConstraintRead({
   timestamp: Date | null;
   routeSearch: string;
 }) {
-  // The scrubbed interval selects the CT delivery day whose artifact backs the
-  // reach (0144) — the same day the rest of the Read pane describes.
-  const cursorTs = timestamp ?? undefined;
-  const { reach, loading } = useFullConstraintReach(selectionKey, cursorTs);
-  const { negative, positive } = dipoleCounts(reach);
+  const { session: { timestamps, setCurrentIndex } } = useSharedExplorer();
+  const day = timestamp ? deliveryDateCT(timestamp) : null;
+  const requestKey = day ? `${day}|${selectionKey}` : null;
+  const [result, setResult] = useState<{
+    key: string;
+    reach: ConstraintReach | null;
+  } | null>(null);
+  // Clear the previous pair or day's data immediately when the request key changes.
+  const reach = result?.key === requestKey ? result?.reach ?? null : null;
+  const loading = requestKey != null && result?.key !== requestKey;
+
+  useEffect(() => {
+    if (!day || !requestKey) return;
+    // CT midnight keeps the request stable during same-day scrubbing.
+    // The cleanup ignores late responses without canceling the shared cache request.
+    let live = true;
+    void fetchMapReach(selectionKey, {
+      full: true,
+      minFrac: 0,
+      hourly: true,
+      t: ctInputToUtc(`${day}T00:00`),
+    }).then(
+      (reach) => { if (live) setResult({ key: requestKey, reach }); },
+      () => { if (live) setResult({ key: requestKey, reach: null }); },
+    );
+    return () => { live = false; };
+  }, [day, requestKey, selectionKey]);
+
+  const series = reach?.hourly;
+  const hasForecast = series?.hours.some((hour) => hour.forecast_mu != null);
+  const selected = series?.hours.find((hour) => Date.parse(hour.ts) === timestamp?.getTime());
+  const forecastError = selected?.dam_status === "bound" &&
+    selected.forecast_mu != null && selected.dam_mu != null
+    ? selected.forecast_mu - selected.dam_mu
+    : null;
   const name = constraintName(selectionKey);
   const contingency = selectionKey.includes("|")
     ? selectionKey.split("|")[1]
@@ -60,111 +87,104 @@ export function ConstraintRead({
 
   const sps = reach?.sps ?? [];
   const mapReach = useMemo(() => footprintReach(reach), [reach]);
-  const negativeLobe = [...sps]
+  const negativeLobe = sps
     .filter((sp) => sp.sf < 0)
     .sort((a, b) => a.sf - b.sf);
-  const positiveLobe = [...sps]
-    .filter((sp) => sp.sf >= 0)
+  const positiveLobe = sps
+    .filter((sp) => sp.sf > 0)
     .sort((a, b) => b.sf - a.sf);
+  const located = sps.filter((sp) => sp.sf !== 0 && sp.lat != null && sp.lon != null).length;
 
   return (
     <>
       <div className="mrd__main" aria-busy={loading}>
         <header className="mrd__head">
           <span className="mrd__eyebrow">Constraint</span>
-          <h2 className="mrd__title">
-            {name}
-            {contingency && (
-              <span className="mrd__contingency"> {contingency}</span>
-            )}
-          </h2>
+          <div className="mrd__heading">
+            <h2 className="mrd__title">
+              {name}
+              {contingency && (
+                <span className="mrd__contingency"> {contingency}</span>
+              )}
+            </h2>
+            <span className="mrd__meta">
+              Zone {zoneLabel(row?.zone ?? null)} · {row?.kv_max == null ? "—" : Math.round(row.kv_max)} kV
+            </span>
+          </div>
         </header>
+
         <DetailSummary
           hourly={
             <>
-              <Fact
-                label="Forecast μ"
-                value={marketValue(reach?.shadow_price)}
-                numeric
-              />
-              <Fact label="DAM μ" value={marketValue(reach?.dam_mu)} numeric />
+              <Fact label="Interval" value={timestamp ? formatCT(timestamp, "MMM d HH:mm zzz") : "—"} />
+              <Fact label="Forecast μ" value={marketValue(selected?.forecast_mu)} numeric />
+              <Fact label="ERCOT DAM μ (settled)" value={<DamResult hour={selected} />} numeric />
               <Fact
                 label="Forecast Error"
-                value={marketValue(reach?.forecast_error)}
+                value={marketValue(forecastError)}
                 numeric
               />
             </>
           }
-          structural={
+          secondaryTitle="Daily / structural"
+          secondary={
             <>
-              <Fact
-                label="Forecast μ rank"
-                value={reach?.daily_mu_rank ?? row?.daily_mu_rank ?? "—"}
-                numeric
-              />
+              <Fact label="Forecast μ rank" value={reach?.daily_mu_rank ?? "—"} numeric />
               <Fact
                 label="Daily Σμ"
-                value={
-                  reach?.daily_mu_sum == null
-                    ? row
-                      ? usd(row.daily_mu_sum, 2)
-                      : "—"
-                    : usd(reach.daily_mu_sum, 2)
-                }
+                value={reach?.daily_mu_sum == null ? "—" : usd(reach.daily_mu_sum, 2)}
                 numeric
               />
               <Fact
-                label="Binding hours"
-                value={reach?.binding_hours ?? row?.binding_hours ?? "—"}
-                numeric
-              />
-              <Fact
-                label="Peak |SF|"
-                value={
-                  reach?.max_abs_sf == null ? "—" : reach.max_abs_sf.toFixed(3)
-                }
-                numeric
-              />
-              <Fact
-                label="Negative / positive"
-                value={
-                  reach
-                    ? `${reach.negative_members ?? negative} / ${
-                        reach.positive_members ?? positive
-                      }`
-                    : "—"
-                }
-                numeric
-              />
-              <Fact label="Zone" value={zoneLabel(row?.zone ?? null)} numeric />
-              <Fact
-                label="kV"
-                value={row?.kv_max == null ? "—" : Math.round(row.kv_max)}
+                label="Hours with nonzero forecast μ"
+                value={series ? `${reach?.binding_hours ?? 0} / ${series.hours.length}` : "—"}
                 numeric
               />
             </>
           }
         />
 
+        <section className="mrd-hourly" aria-labelledby="matrix-hourly-shadow-price">
+          <h3 id="matrix-hourly-shadow-price" className="mrd-section-title">Hourly Shadow Price</h3>
+          {series && hasForecast ? (
+            <ConstraintHours
+              series={series}
+              timestamp={timestamp}
+              timestamps={timestamps}
+              setCurrentIndex={setCurrentIndex}
+            />
+          ) : (
+            <p className="mrd-hours__note" role="status">
+              {series && "No forecast data for this delivery day"}
+              {!series && (loading ? "Loading hourly results…" : "Hourly results unavailable")}
+            </p>
+          )}
+        </section>
+
         <div className="mrd-reach">
-          <span className="mrd-section-title">
-            Grid reach · negative ↔ positive{" "}
-            {reach && !loading && (
+          <h3 className="mrd-section-title">
+            Grid reach{" "}
+            {reach && (
               <em>
-                {reach.sps.length} located
-                {reach.truncated ? " · truncated" : ""}
+                · {located} located{reach.truncated ? " · truncated" : ""}
               </em>
             )}
-          </span>
+          </h3>
+          <div className="mrd-constraint__facts">
+            <Fact label="Peak |SF|" value={reach?.max_abs_sf?.toFixed(3) ?? "—"} />
+            <Fact label="Negative" value={reach?.negative_members ?? "—"} />
+            <Fact label="Positive" value={reach?.positive_members ?? "—"} />
+            <Fact label="Zero" value={reach?.zero_members ?? "—"} />
+          </div>
           <div className="mrd-reach__dipole">
-            <SignSplit negative={negative} positive={positive} />
+            <SignSplit negative={negativeLobe.length} positive={positiveLobe.length} />
           </div>
           {loading && !reach ? (
             <div className="cr-mem-msg">loading members…</div>
           ) : (
             <div className="mrd-lobes">
-              <MemberLobe title="Negative · SF < 0" members={negativeLobe} />
-              <MemberLobe title="Positive · SF ≥ 0" members={positiveLobe} />
+              <MemberLobe title="SF < 0" members={negativeLobe} />
+              <MemberLobe title="SF > 0" members={positiveLobe} />
             </div>
           )}
         </div>
@@ -175,7 +195,7 @@ export function ConstraintRead({
           selectionKey={selectionKey}
           mapHref={mapHref}
           showTitle={false}
-          t={cursorTs}
+          t={timestamp ?? undefined}
           reach={mapReach}
           reachLoading={loading}
         />
