@@ -161,15 +161,15 @@ export default function MatrixStage({
             </span>
             <button
               type="button"
-              className={state.val !== "dmu" ? "is-active" : ""}
-              onClick={() => update({ val: "fmu" })}
+              className={state.basisSource === "predicted" ? "is-active" : ""}
+              onClick={() => update({ basisSource: "predicted" })}
             >
               {MATRIX_COPY.value.forecastMu}
             </button>
             <button
               type="button"
-              className={state.val === "dmu" ? "is-active" : ""}
-              onClick={() => update({ val: "dmu" })}
+              className={state.basisSource === "realized" ? "is-active" : ""}
+              onClick={() => update({ basisSource: "realized" })}
             >
               {MATRIX_COPY.value.damMu}
             </button>
@@ -192,9 +192,7 @@ export default function MatrixStage({
           <MatrixReadDetail
             selection={selection}
             timestamp={timestamp}
-            val={state.val}
             deliveryDate={frame?.delivery_date ?? null}
-            damStatus={frame?.dam_status ?? null}
             constraintRow={selectedConstraint}
             nodeMeta={selectedNode}
             routeSearch={routeSearch}

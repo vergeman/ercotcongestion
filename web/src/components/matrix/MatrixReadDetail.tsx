@@ -1,10 +1,7 @@
 import { useCallback, useState } from "react";
-import type {
-  AnalysisConstraintRow,
-  MatrixDamStatus,
-} from "../../api/types";
+import type { AnalysisConstraintRow } from "../../api/types";
 import { ConstraintReachStyles } from "../panels/ConstraintReach";
-import type { MatrixEntitySelection, MatrixValTab } from "../../lib/matrix";
+import type { MatrixEntitySelection } from "../../lib/matrix";
 import {
   ConstraintRead,
   NodeRead,
@@ -28,9 +25,7 @@ import {
 interface Props {
   selection: MatrixEntitySelection;
   timestamp: Date | null;
-  val: MatrixValTab;
   deliveryDate: string | null;
-  damStatus: MatrixDamStatus | null;
   constraintRow: AnalysisConstraintRow | null;
   nodeMeta: {
     type: string | null;
@@ -44,9 +39,7 @@ interface Props {
 export default function MatrixReadDetail({
   selection,
   timestamp,
-  val,
   deliveryDate,
-  damStatus,
   constraintRow,
   nodeMeta,
   routeSearch,
@@ -86,9 +79,7 @@ export default function MatrixReadDetail({
           point={selection.point}
           meta={nodeMeta}
           timestamp={timestamp}
-          val={val}
           deliveryDate={deliveryDate}
-          damStatus={damStatus}
           routeSearch={routeSearch}
           sort={nodeSort}
           onToggleSort={toggleNodeSort}

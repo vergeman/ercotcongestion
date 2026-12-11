@@ -1,5 +1,6 @@
 /* eslint-disable react-hooks/set-state-in-effect */
 import { useEffect, useState } from "react";
+import type { AnalysisBasis } from "../../api/types";
 import type {
   MatrixEntitySelection,
   MatrixLens,
@@ -15,6 +16,7 @@ export interface MatrixRouteState {
   tab: MatrixTab;
   lens: MatrixLens;
   val: MatrixValTab;
+  basisSource: AnalysisBasis;
   query: string;
   fType: string;
   fZone: string;
@@ -85,6 +87,8 @@ export function matrixRouteStateFromSearch(search: string): MatrixRouteState {
   const basisA = params.get("sp_a") || null;
   const basisB = params.get("sp_b") || null;
   const valParam = params.get("val");
+  const basisSourceParam = params.get("basis_mu");
+  const legacyBasisLink = lensParam === "basis" && tab === "nodes" && basisSourceParam == null;
   return {
     tab,
     lens:
@@ -93,7 +97,10 @@ export function matrixRouteStateFromSearch(search: string): MatrixRouteState {
         : lensParam === "basis" && tab === "nodes"
         ? "basis"
         : "read",
-    val: valParam === "fmu" || valParam === "dmu" ? valParam : "sf",
+    val: !legacyBasisLink && (valParam === "fmu" || valParam === "dmu") ? valParam : "sf",
+    basisSource: basisSourceParam === "dam" || (legacyBasisLink && valParam === "dmu")
+      ? "realized"
+      : "predicted",
     query: (params.get("q") ?? params.get("constraint_search") ?? "").slice(
       0,
       64
@@ -122,6 +129,9 @@ export function matrixSearchFromRouteState(state: MatrixRouteState): string {
   params.set("tab", state.tab);
   if (state.lens !== "read") params.set("lens", state.lens);
   if (state.val !== "sf") params.set("val", state.val);
+  if (state.lens === "basis" || state.basisSource === "realized") {
+    params.set("basis_mu", state.basisSource === "realized" ? "dam" : "forecast");
+  }
   if (state.query) params.set("q", state.query);
   if (state.fType) params.set("type", state.fType);
   if (state.fZone) params.set("zone", state.fZone);
