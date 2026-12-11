@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef } from "react";
+import { useLayoutEffect, useMemo, useRef } from "react";
 import type { ScoreHistoryPoint } from "../../api/types";
 import { METRICS, type MetricKey } from "./scoreboardControlsState";
 import { useScoreboardChart } from "./useScoreboardChart";
@@ -17,11 +17,13 @@ const H = 280;
 export function SeriesChart({
   weeklyPoints,
   servedDailyPoints,
+  initialDate,
   metric,
   cutover,
 }: {
   weeklyPoints: ScoreHistoryPoint[];
   servedDailyPoints: ScoreHistoryPoint[];
+  initialDate: string | null;
   metric: MetricKey;
   cutover: string;
 }) {
@@ -75,8 +77,9 @@ export function SeriesChart({
   const [dMin, dMax] = meta.domain(allVals);
 
   const n = dates.length;
+  const initialIndex = initialDate == null ? -1 : dates.indexOf(initialDate);
   const { wrapRef, width, hover, clearHover, moveHover, setHoverIndex } =
-    useScoreboardChart(n);
+    useScoreboardChart(n, initialIndex === -1 ? null : initialIndex);
   const firstMs = dates.length ? dayMs(dates[0]) : 0;
   const lastMs = dates.length ? dayMs(dates[dates.length - 1]) : firstMs;
   const dayWidth = Math.max(18, (width - 32 - M.l - M.r) / FOCUS_DAYS);
@@ -155,16 +158,28 @@ export function SeriesChart({
   if (n > 1 && tickIdx[tickIdx.length - 1] !== n - 1) tickIdx.push(n - 1);
   const zeroInDomain = dMin < 0 && dMax > 0;
   const scrollRef = useRef<HTMLDivElement>(null);
+  const tooltipRef = useRef<HTMLDivElement>(null);
+  const initialX = initialIndex === -1 ? null : x(dates[initialIndex]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const element = scrollRef.current;
-    if (element) element.scrollLeft = element.scrollWidth;
-  }, [chartWidth, firstMs, lastMs]);
+    if (!element) return;
+    if (initialX == null) {
+      element.scrollLeft = element.scrollWidth;
+      return;
+    }
+    const tooltip = tooltipRef.current;
+    if (!tooltip) return;
+    const right = Math.max(initialX, tooltip.offsetLeft + tooltip.offsetWidth);
+    if (initialX < element.scrollLeft || right > element.scrollLeft + element.clientWidth) {
+      element.scrollLeft = initialX - Math.max(0, (element.clientWidth - (right - initialX)) / 2);
+    }
+  }, [chartWidth, firstMs, lastMs, initialX]);
 
   const onMove = (event: React.MouseEvent<SVGRectElement>) => {
     const rect = event.currentTarget.getBoundingClientRect();
     const targetMs =
-      firstMs + ((event.clientX - rect.left - M.l) / dayWidth) * DAY_MS;
+      firstMs + ((event.clientX - rect.left) / dayWidth) * DAY_MS;
     setHoverIndex(closestDateIndex(targetMs));
   };
 
@@ -333,6 +348,7 @@ export function SeriesChart({
 
           {hover != null && (
             <div
+              ref={tooltipRef}
               className="sb-tip"
               style={{
                 left: Math.min(x(dates[hover]) + 8, chartWidth - 140),

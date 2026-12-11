@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 
 export function clampChartIndex(index: number, length: number): number | null {
   if (length <= 0) return null;
@@ -6,12 +6,12 @@ export function clampChartIndex(index: number, length: number): number | null {
 }
 
 /** Owns chart measurement and pointer/keyboard hover coordinates. */
-export function useScoreboardChart(length: number) {
+export function useScoreboardChart(length: number, initialIndex: number | null) {
   const wrapRef = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(720);
-  const [hover, setHover] = useState<number | null>(null);
+  const [hover, setHover] = useState(initialIndex);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const element = wrapRef.current;
     if (!element) return;
     const measure = () => setWidth(element.clientWidth);
