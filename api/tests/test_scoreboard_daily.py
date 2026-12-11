@@ -66,12 +66,11 @@ def test_summary_selects_each_horizons_latest_grade(fake_pool):
     ]
     (sql, params), = daily_queries
     assert "WHERE horizon IN (%s, %s) AND run_id = (" in sql
-    assert "WHERE horizon = %s" in sql
-    assert "ORDER BY delivery_date DESC, run_id" in sql
-    assert params == (1, 2, 1)
+    assert "SELECT run_id FROM forecast_current WHERE layer = 'ercot'" in sql
+    assert params == (1, 2)
 
 
-def test_daily_query_excludes_other_runs_even_with_newer_preview():
+def test_daily_query_follows_active_forecast_for_both_horizons():
     class Cursor:
         def __init__(self, db):
             self.db = db
@@ -84,6 +83,8 @@ def test_daily_query_excludes_other_runs_even_with_newer_preview():
 
     with sqlite3.connect(":memory:") as db:
         db.row_factory = sqlite3.Row
+        db.execute("CREATE TABLE forecast_current (layer PRIMARY KEY, run_id NOT NULL)")
+        db.execute("INSERT INTO forecast_current VALUES ('ercot', 'served'), ('other', 'candidate')")
         db.execute("""
             CREATE TABLE scoreboard_daily (
                 run_id, horizon, delivery_date, source, rank_spearman, sign_agree,
@@ -95,8 +96,8 @@ def test_daily_query_excludes_other_runs_even_with_newer_preview():
             [
                 ("served", 1, "2026-07-19"),
                 ("served", 2, "2026-07-18"),
-                ("older", 1, "2026-07-18"),
-                ("older", 2, "2026-07-20"),
+                ("candidate", 1, "2026-07-20"),
+                ("candidate", 2, "2026-07-20"),
                 ("preview-only", 2, "2026-07-21"),
             ],
         )
@@ -106,5 +107,18 @@ def test_daily_query_excludes_other_runs_even_with_newer_preview():
             1: ["served"], 2: ["served"],
         }
 
-        db.execute("DELETE FROM scoreboard_daily WHERE horizon = 1")
+        db.execute("UPDATE forecast_current SET run_id = 'candidate' WHERE layer = 'ercot'")
+        run_id, rows = scoreboard_service._read_daily_rows(Cursor(db))
+        assert run_id == "candidate"
+        assert {h: [row["run_id"] for row in grades] for h, grades in rows.items()} == {
+            1: ["candidate"], 2: ["candidate"],
+        }
+
+        db.execute("UPDATE forecast_current SET run_id = 'preview-only' WHERE layer = 'ercot'")
+        run_id, rows = scoreboard_service._read_daily_rows(Cursor(db))
+        assert run_id == "preview-only"
+        assert rows[1] == []
+        assert [row["run_id"] for row in rows[2]] == ["preview-only"]
+
+        db.execute("UPDATE forecast_current SET run_id = 'ungraded' WHERE layer = 'ercot'")
         assert scoreboard_service._read_daily_rows(Cursor(db)) == (None, {1: [], 2: []})
