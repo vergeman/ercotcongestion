@@ -1,6 +1,5 @@
 /* eslint-disable react-hooks/set-state-in-effect */
 import { useEffect, useMemo, useState } from "react";
-import type { AnalysisBasis } from "../api/types";
 import MatrixSidebar from "../components/matrix/MatrixSidebar";
 import MatrixStage from "../features/matrix/MatrixStage";
 import { MATRIX_COPY } from "../features/matrix/copy";
@@ -62,8 +61,7 @@ export default function MatrixWorkspace({
     [constraints, settlementPoints, state]
   );
   const showBasis = state.tab === "nodes" && state.lens === "basis";
-  const basisType: AnalysisBasis =
-    state.val === "dmu" ? "realized" : "predicted";
+  const basisType = state.basisSource;
   const basis = useMatrixBasis(
     showBasis,
     state.basisA,

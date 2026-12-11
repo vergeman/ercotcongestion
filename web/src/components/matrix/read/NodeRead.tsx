@@ -1,15 +1,11 @@
 /* eslint-disable react-hooks/set-state-in-effect */
 import { useEffect, useMemo, useRef, useState } from "react";
-import type {
-  AnalysisBasis,
-  AnalysisNodeResponse,
-  MatrixDamStatus,
-} from "../../../api/types";
+import type { AnalysisNodeResponse } from "../../../api/types";
 import { getAnalysisNode, getCachedAnalysisNode } from "../../../api/analysisNode";
 import MiniMap from "../../map/MiniMap";
 import { mapLinkTo } from "../../../lib/mapLinks";
 import { marketValue, percent, zoneLabel } from "../../../lib/format";
-import type { MatrixValTab } from "../../../lib/matrix";
+import { formatCT } from "../../../lib/time";
 import { Fact } from "../../detail/Fact";
 import { DetailSummary } from "./DetailSummary";
 import { DriverTable } from "./DriverTable";
@@ -19,9 +15,7 @@ export function NodeRead({
   point,
   meta,
   timestamp,
-  val,
   deliveryDate,
-  damStatus,
   routeSearch,
   sort,
   onToggleSort,
@@ -34,15 +28,13 @@ export function NodeRead({
     lon: number | null;
   } | null;
   timestamp: Date | null;
-  val: MatrixValTab;
   deliveryDate: string | null;
-  damStatus: MatrixDamStatus | null;
   routeSearch: string;
   sort: NodeSort;
   onToggleSort: (key: NodeSortKey) => void;
 }) {
-  const basis: AnalysisBasis = val === "dmu" ? "realized" : "predicted";
   const [node, setNode] = useState<AnalysisNodeResponse | null>(null);
+  const [dam, setDam] = useState<AnalysisNodeResponse | null>(null);
   const [loading, setLoading] = useState(false);
   const requestId = useRef(0);
   const nodeLat = meta?.lat;
@@ -62,8 +54,13 @@ export function NodeRead({
     }
     const controller = new AbortController();
     const id = ++requestId.current;
+    const hour = timestamp.toISOString();
+    void getAnalysisNode(point, deliveryDate, hour, "realized", controller.signal).then(
+      (response) => { if (!controller.signal.aborted) setDam(response); },
+      () => { if (!controller.signal.aborted) setDam(null); },
+    );
     const cached = getCachedAnalysisNode(
-      point, deliveryDate, timestamp.toISOString(), basis, true
+      point, deliveryDate, hour, "predicted", true
     );
     if (cached) {
       setNode(cached);
@@ -72,7 +69,7 @@ export function NodeRead({
     }
     setNode((current) =>
       current?.available && current.settlement_point === point &&
-      current.delivery_date === deliveryDate && current.basis === basis
+      current.delivery_date === deliveryDate
         ? current
         : null
     );
@@ -80,8 +77,8 @@ export function NodeRead({
     getAnalysisNode(
       point,
       deliveryDate,
-      timestamp.toISOString(),
-      basis,
+      hour,
+      "predicted",
       controller.signal,
       true
     )
@@ -98,7 +95,7 @@ export function NodeRead({
         }
       });
     return () => controller.abort();
-  }, [point, deliveryDate, timestamp, basis]);
+  }, [point, deliveryDate, timestamp]);
 
   const mapHref = mapLinkTo({ kind: "sp", value: point }, routeSearch);
   const terms = node?.available ? node.terms ?? [] : [];
@@ -107,104 +104,94 @@ export function NodeRead({
   // that includes the drivers), else the drivers alone.
   const tableTerms = structuralTerms.length > 0 ? structuralTerms : terms;
   const market = node?.available ? node.market_state : null;
+  const esspMembers = node?.essp_member_count ?? 0;
+  const isSelectedHour = node?.available && node.settlement_point === point &&
+    node.hours?.[0] != null &&
+    Date.parse(node.hours[0]) === timestamp?.getTime();
+  const forecastAttribution = isSelectedHour ? node : null;
+  const damAttribution = isSelectedHour && dam?.available &&
+    dam.settlement_point === point && dam.run_id === node.run_id &&
+    dam.horizon === node.horizon && dam.hours?.[0] === node.hours?.[0] ? dam : null;
 
   return (
     <>
       <div className="mrd__main" aria-busy={loading}>
         <header className="mrd__head">
           <span className="mrd__eyebrow">Settlement point</span>
-          <h2 className="mrd__title">{point}</h2>
+          <div className="mrd__heading">
+            <h2 className="mrd__title">{point}</h2>
+            <span className="mrd__meta">
+              Zone {zoneLabel(meta?.zone ?? null)} · {meta?.type ?? "—"}
+            </span>
+          </div>
         </header>
         {node?.available && (
           <div style={{ opacity: loading ? 0.55 : 1 }}>
-          <DetailSummary
-            hourly={
-              <>
-                <Fact
-                  label="Forecast Congestion"
-                  value={marketValue(market?.forecast_congestion)}
-                  numeric
-                />
-                <Fact
-                  label="Realized Congestion"
-                  value={marketValue(market?.realized_congestion)}
-                  numeric
-                />
-                <Fact
-                  label="Forecast Error"
-                  value={marketValue(market?.forecast_error)}
-                  numeric
-                />
-                <Fact
-                  label="Forecast LMP"
-                  value={marketValue(market?.forecast_lmp)}
-                  numeric
-                />
-                <Fact
-                  label="DAM LMP"
-                  value={marketValue(market?.dam_lmp)}
-                  numeric
-                />
-                <Fact
-                  label={
-                    basis === "realized"
-                      ? "DAM μ attribution"
-                      : "Forecast μ attribution"
-                  }
-                  value={marketValue(node.total)}
-                  tone={(node.total ?? 0) >= 0 ? "pos" : "neg"}
-                  numeric
-                />
-                <Fact
-                  label="SF coverage"
-                  value={node.coverage == null ? "—" : percent(node.coverage)}
-                  tooltip="Σ(−model SF × realized DAM μ) / realized congestion"
-                  numeric
-                />
-                <Fact
-                  label="No. Current Drivers"
-                  value={`${node.n_terms ?? terms.length}`}
-                  tooltip="constraint counts where |−SF × μ| > 0"
-                  numeric
-                />
-              </>
-            }
-            secondaryTitle="Daily / structural"
-            secondary={
-              <>
-                <Fact
-                  label="Zone"
-                  value={zoneLabel(meta?.zone ?? null)}
-                  numeric
-                />
-                <Fact label="Type" value={meta?.type ?? "—"} numeric />
-                <Fact
-                  label="ESSP members"
-                  value={
-                    node.essp_member_count != null && node.essp_member_count > 1
-                      ? `≈${node.essp_member_count}`
-                      : "—"
-                  }
-                  numeric
-                />
-              </>
-            }
-          />
+            <DetailSummary
+              hourly={
+                <>
+                  <Fact label="Interval" value={timestamp ? formatCT(timestamp, "MMM d HH:mm zzz") : "—"} />
+                  <Fact
+                    label="Forecast Congestion"
+                    value={marketValue(market?.forecast_congestion)}
+                    numeric
+                  />
+                  <Fact
+                    label="Realized Congestion"
+                    value={marketValue(market?.realized_congestion)}
+                    numeric
+                  />
+                  <Fact
+                    label="Congestion Forecast Error"
+                    value={marketValue(market?.forecast_error)}
+                    numeric
+                  />
+                  <Fact
+                    label="Forecast LMP"
+                    value={marketValue(market?.forecast_lmp)}
+                    numeric
+                  />
+                  <Fact
+                    label="DAM LMP"
+                    value={marketValue(market?.dam_lmp)}
+                    numeric
+                  />
+                </>
+              }
+              secondaryTitle="Constraint attribution"
+              secondary={
+                <>
+                  <Fact
+                    label="Forecast μ attribution"
+                    value={marketValue(forecastAttribution?.total)}
+                    tooltip="For the selected hour, sum −(this node’s shift factor) × forecast shadow price across all modeled constraints. This should match Forecast Congestion."
+                    numeric
+                  />
+                  <Fact
+                    label="DAM μ attribution"
+                    value={marketValue(damAttribution?.total)}
+                    tooltip="DAM μ attribution uses modeled shift factors, so it can differ from realized congestion. For the selected hour, sum −(this node’s shift factor) × settled DAM shadow price across all modeled constraints. Constraints without a published price contribute zero."
+                    numeric
+                  />
+                  <Fact
+                    label="SF coverage"
+                    value={damAttribution?.coverage == null ? "—" : percent(damAttribution.coverage)}
+                    tooltip="Σ(−model SF × realized DAM μ) / realized congestion"
+                    numeric
+                  />
+                  <Fact
+                    label="Active drivers"
+                    value={`${node.n_terms ?? terms.length}`}
+                    tooltip="Number of constraints with nonzero forecast congestion contribution for the selected hour."
+                    numeric
+                  />
+                  {esspMembers > 1 && <Fact label="ESSP members" value={`≈${esspMembers}`} numeric />}
+                </>
+              }
+            />
           </div>
         )}
 
-        {basis === "realized" && node?.available && market?.dam_lmp == null && (
-          <div className="mrd-notice">
-            ERCOT DAM LMP has not been published for this settlement point and
-            hour — unavailable, not zero.
-          </div>
-        )}
-        {basis === "realized" && damStatus === "partial" && (
-          <div className="mrd-notice">
-            ERCOT DAM μ is only partially published for this day; unmatched
-            constraints read as zero here.
-          </div>
-        )}
         {loading && !node && (
           <div className="mrd-loading">Loading node column…</div>
         )}
@@ -218,7 +205,7 @@ export function NodeRead({
             <span className="mrd-section-title">
               Drivers &amp; exposure{" "}
               <em>
-                {`${node.structural_n_terms ?? tableTerms.length} constraints · −SF·μ · sort any column`}
+                {`${node.structural_n_terms ?? tableTerms.length} constraints · forecast −SF·μ · sort any column`}
               </em>
             </span>
             <DriverTable terms={tableTerms} sort={sort} onToggleSort={onToggleSort} />

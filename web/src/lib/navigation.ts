@@ -5,7 +5,7 @@ const NAVIGATION_PARAMS = [
   ...TIME_PARAMS,
   "constraint", "sp",
   ...MAP_VIEW_PARAMS,
-  "tab", "lens", "val", "q", "constraint_search", "type", "zone", "sp_a", "sp_b",
+  "tab", "lens", "val", "basis_mu", "q", "constraint_search", "type", "zone", "sp_a", "sp_b",
 ] as const;
 
 export type NavigationPath = "/" | "/map" | "/matrix" | "/scoreboard" | "/about";
