@@ -1,13 +1,13 @@
 import { useLayoutEffect, useRef, useState } from "react";
 import type { ConstraintReachDay, ConstraintReachHour } from "../../../api/types";
-import { marketValue } from "../../../lib/format";
 import { formatCT } from "../../../lib/time";
 import { ConstraintHourRow } from "./ConstraintHourRow";
+import { damMarketValue } from "./constraintHourValues";
 import "./constraintHours.css";
 
 const DAM_LABELS = {
   bound: "Bound",
-  did_not_bind: "Did not bind",
+  did_not_bind: "No binding price",
   unavailable: "DAM unavailable",
 } as const;
 
@@ -23,7 +23,7 @@ function hourEnding(ts: Date) {
 
 export function DamResult({ hour }: { hour: ConstraintReachHour | undefined }) {
   if (hour?.dam_status !== "bound") return DAM_LABELS[hour?.dam_status ?? "unavailable"];
-  return marketValue(hour.dam_mu);
+  return damMarketValue(hour.dam_mu);
 }
 
 export function ConstraintHours({
@@ -91,8 +91,9 @@ export function ConstraintHours({
 
   const rows = [
     { key: "forecast_mu", label: "Forecast μ" },
-    { key: "dam_status", label: "ERCOT Binding" },
     ...modelRows,
+    { key: "dam_mu", label: "ERCOT DAM μ" },
+    { key: "shadow_error", label: "Forecast − DAM μ" },
   ] as const;
 
   return (
@@ -147,15 +148,9 @@ export function ConstraintHours({
           </tbody>
         </table>
       </div>
-      <div className="mrd-hours__legend" aria-label="Hourly grid legend">
-        {Object.entries(DAM_LABELS).map(([status, label]) => (
-          <span key={status}>
-            <span className={`mrd-dam-swatch mrd-dam--${status}`} aria-hidden="true">
-              {status === "unavailable" ? "—" : ""}
-            </span>
-            {label}
-          </span>
-        ))}
+      <div className="mrd-hours__legend" role="group" aria-label="Hourly grid legend">
+        <span><samp className="mrd-hours__legend-key">-</samp> {DAM_LABELS.did_not_bind}</span>
+        <span><samp className="mrd-hours__legend-key">N/A</samp> {DAM_LABELS.unavailable}</span>
         {showProbability && (
           <span>0% <span className="mrd-hours__ramp" aria-hidden="true" /> 100% forecast probability</span>
         )}

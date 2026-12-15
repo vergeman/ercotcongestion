@@ -11,6 +11,7 @@ import { mapLinkTo } from "../../../lib/mapLinks";
 import { constraintName, marketValue, usd, zoneLabel } from "../../../lib/format";
 import { Fact } from "../../detail/Fact";
 import { ConstraintHours, DamResult } from "./ConstraintHours";
+import { dailyDamSummary, shadowError } from "./constraintHourValues";
 import { useSharedExplorer } from "../../../hooks/sharedExplorerContext";
 import { ctInputToUtc, deliveryDateCT, formatCT } from "../../../lib/time";
 import { DetailSummary } from "./DetailSummary";
@@ -72,10 +73,8 @@ export function ConstraintRead({
   const series = reach?.hourly;
   const hasForecast = series?.hours.some((hour) => hour.forecast_mu != null);
   const selected = series?.hours.find((hour) => Date.parse(hour.ts) === timestamp?.getTime());
-  const forecastError = selected?.dam_status === "bound" &&
-    selected.forecast_mu != null && selected.dam_mu != null
-    ? selected.forecast_mu - selected.dam_mu
-    : null;
+  const damDay = series ? dailyDamSummary(series.hours) : null;
+  const forecastError = shadowError(selected);
   const name = constraintName(selectionKey);
   const contingency = selectionKey.includes("|")
     ? selectionKey.split("|")[1]
@@ -126,18 +125,30 @@ export function ConstraintRead({
               />
             </>
           }
-          secondaryTitle="Daily / structural"
+          secondaryTitle="Delivery Day"
           secondary={
             <>
               <Fact label="Forecast μ rank" value={reach?.daily_mu_rank ?? "—"} numeric />
               <Fact
-                label="Daily Σμ"
-                value={reach?.daily_mu_sum == null ? "—" : usd(reach.daily_mu_sum, 2)}
+                label="Forecast Σμ"
+                value={reach?.daily_mu_sum == null ? "—" : `${usd(reach.daily_mu_sum, 2)}/MW`}
+                numeric
+              />
+              <Fact
+                label="DAM settled Σμ"
+                value={damDay ? `${usd(damDay.total, 2)}/MW` : "—"}
+                tooltip="The Brief ranks settled constraints by the sum of absolute published DAM shadow prices for the full Central Time delivery day."
                 numeric
               />
               <Fact
                 label="Hours with nonzero forecast μ"
-                value={series ? `${reach?.binding_hours ?? 0} / ${series.hours.length}` : "—"}
+                value={series && hasForecast ? `${reach?.binding_hours ?? 0} / ${series.hours.length}` : "—"}
+                numeric
+              />
+              <Fact
+                label="Hours with nonzero DAM μ"
+                value={series && damDay ? `${damDay.pricedHours} / ${series.hours.length}` : "—"}
+                tooltip="Counts nonzero published DAM shadow prices across the full Central Time delivery day."
                 numeric
               />
             </>
@@ -146,7 +157,7 @@ export function ConstraintRead({
 
         <section className="mrd-hourly" aria-labelledby="matrix-hourly-shadow-price">
           <h3 id="matrix-hourly-shadow-price" className="mrd-section-title">Hourly Shadow Price</h3>
-          {series && hasForecast ? (
+          {series && (hasForecast || damDay) ? (
             <ConstraintHours
               series={series}
               timestamp={timestamp}
@@ -155,7 +166,7 @@ export function ConstraintRead({
             />
           ) : (
             <p className="mrd-hours__note" role="status">
-              {series && "No forecast data for this delivery day"}
+              {series && "No forecast or DAM data for this delivery day"}
               {!series && (loading ? "Loading hourly results…" : "Hourly results unavailable")}
             </p>
           )}
