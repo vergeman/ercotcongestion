@@ -11,7 +11,7 @@ import { mapLinkTo } from "../../../lib/mapLinks";
 import { constraintName, marketValue, usd, zoneLabel } from "../../../lib/format";
 import { Fact } from "../../detail/Fact";
 import { ConstraintHours, DamResult } from "./ConstraintHours";
-import { dailyDamSummary } from "./constraintHourValues";
+import { dailyDamSummary, shadowError } from "./constraintHourValues";
 import { useSharedExplorer } from "../../../hooks/sharedExplorerContext";
 import { ctInputToUtc, deliveryDateCT, formatCT } from "../../../lib/time";
 import { DetailSummary } from "./DetailSummary";
@@ -74,10 +74,7 @@ export function ConstraintRead({
   const hasForecast = series?.hours.some((hour) => hour.forecast_mu != null);
   const selected = series?.hours.find((hour) => Date.parse(hour.ts) === timestamp?.getTime());
   const damDay = series ? dailyDamSummary(series.hours) : null;
-  const forecastError = selected?.dam_status === "bound" &&
-    selected.forecast_mu != null && selected.dam_mu != null
-    ? selected.forecast_mu - selected.dam_mu
-    : null;
+  const forecastError = shadowError(selected);
   const name = constraintName(selectionKey);
   const contingency = selectionKey.includes("|")
     ? selectionKey.split("|")[1]
@@ -160,7 +157,7 @@ export function ConstraintRead({
 
         <section className="mrd-hourly" aria-labelledby="matrix-hourly-shadow-price">
           <h3 id="matrix-hourly-shadow-price" className="mrd-section-title">Hourly Shadow Price</h3>
-          {series && hasForecast ? (
+          {series && (hasForecast || damDay) ? (
             <ConstraintHours
               series={series}
               timestamp={timestamp}
@@ -169,7 +166,7 @@ export function ConstraintRead({
             />
           ) : (
             <p className="mrd-hours__note" role="status">
-              {series && "No forecast data for this delivery day"}
+              {series && "No forecast or DAM data for this delivery day"}
               {!series && (loading ? "Loading hourly results…" : "Hourly results unavailable")}
             </p>
           )}

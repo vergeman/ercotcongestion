@@ -23,7 +23,7 @@
 
 .mrd-hourly {
   --mrd-probability-max: 55%;
-  --mrd-bound-fill: color-mix(in srgb, var(--accent) var(--mrd-probability-max), var(--bg-panel));
+  --mrd-probability-fill: color-mix(in srgb, var(--accent) var(--mrd-probability-max), var(--bg-panel));
 }
 
 .mrd-hours__scroll {
@@ -73,7 +73,7 @@
   display: block;
 }
 
-.mrd-hours button {
+.mrd-hours :is(th, td) > button {
   width: 100%;
   min-height: 27px;
   padding: 2px 4px;
@@ -114,23 +114,8 @@
   box-shadow: var(--hour-outline-sides), inset 0 calc(-1 * var(--hour-outline-width)) var(--hour-outline-color);
 }
 
-.mrd-dam-swatch {
-  display: inline-grid;
-  place-items: center;
-  width: 18px;
-  height: 12px;
-  border: 1px solid var(--border);
-  background: var(--bg-panel);
-  line-height: 1;
-}
-
-.mrd-hours .mrd-dam--bound,
-.mrd-dam-swatch.mrd-dam--bound {
-  background: var(--mrd-bound-fill);
-}
-
-.mrd-dam--unavailable {
-  color: var(--text-muted);
+.mrd-hours__group-start > * {
+  border-top: 1px solid var(--border);
 }
 
 .mrd-hours__legend {
@@ -149,11 +134,21 @@
   gap: 5px;
 }
 
+.mrd-hours__legend-key {
+  min-width: 4ch;
+  padding: 1px 3px;
+  border: 1px solid var(--border);
+  background: var(--bg-panel);
+  color: var(--text-primary);
+  font: var(--fs-label) var(--font-mono);
+  text-align: center;
+}
+
 .mrd-hours__ramp {
   width: 32px;
   height: 8px;
   border: 1px solid var(--border);
-  background: linear-gradient(to right, var(--bg-panel), var(--mrd-bound-fill));
+  background: linear-gradient(to right, var(--bg-panel), var(--mrd-probability-fill));
 }
 
 .mrd-hours__note {
